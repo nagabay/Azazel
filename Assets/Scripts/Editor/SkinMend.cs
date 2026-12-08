@@ -13,7 +13,7 @@ class SkinMend : AssetPostprocessor
 {
     static readonly string[] Folders = { "Assets/ART/Heroes/", "Assets/ART/Enemies/", "Assets/ART/Cult/", "Assets/ART/NPCs/", "Assets/ART/Townsfolk/", "Assets/ART/Story/" };
 
-    public override uint GetVersion() => 3;
+    public override uint GetVersion() => 6;
 
     void OnPostprocessModel(GameObject root)
     {
@@ -27,11 +27,13 @@ class SkinMend : AssetPostprocessor
     }
 
     const int Top = 4;
+    const bool RebuildFingers = false;
 
     static void Mend(SkinnedMeshRenderer[] rs, Transform root)
     {
         // Every point of every part, in one list, with its joints by name (the parts may number their joints differently).
         var jointId = new Dictionary<string, int>();
+        var jointAt = new Dictionary<int, Transform>();
         var pos = new List<Vector3>();
         var w = new List<Dictionary<int, float>>();
         var tris = new List<int>();
@@ -49,7 +51,7 @@ class SkinMend : AssetPostprocessor
             for (int i = 0; i < map.Length; i++)
             {
                 string n = r.bones[i] ? r.bones[i].name : "?" + i;
-                if (!jointId.TryGetValue(n, out map[i])) { map[i] = jointId.Count; jointId[n] = map[i]; }
+                if (!jointId.TryGetValue(n, out map[i])) { map[i] = jointId.Count; jointId[n] = map[i]; if (r.bones[i]) jointAt[map[i]] = r.bones[i]; }
             }
             Matrix4x4 toRoot = root.worldToLocalMatrix * r.transform.localToWorldMatrix;
             for (int i = 0; i < v.Length; i++)
@@ -130,6 +132,11 @@ class SkinMend : AssetPostprocessor
             for (int i = 0; i < fix.Count; i++) { pw[fix[i]] = next[i]; Normalise(pw[fix[i]]); }
         }
 
+        var placePos = new Vector3[places];
+        for (int i = 0; i < pos.Count; i++) placePos[place[i]] = pos[i];
+        if (RebuildFingers) Fingers(pw, placePos, nb, jointId, jointAt, root);
+        Hinges(pw, jointId, jointAt);
+
         // Write every part back: each point takes the answer of its place, strongest four joints.
         for (int ri = 0; ri < rs.Length; ri++)
         {
@@ -161,6 +168,143 @@ class SkinMend : AssetPostprocessor
                 bw[i] = o;
             }
             m.boneWeights = bw;
+        }
+    }
+
+    // 3. Hands. In the sculpts a point on one finger often follows a joint of another finger, or the wrong knuckle of its
+    //    own, which throws spikes out of a closing fist. How much of a point belongs to the fingers at all is kept (evened
+    //    out with its neighbours); which finger and which knuckle is decided again from where the point actually sits.
+    static void Fingers(Dictionary<int, float>[] pw, Vector3[] at, HashSet<int>[] nb, Dictionary<string, int> jointId, Dictionary<int, Transform> jointAt, Transform root)
+    {
+        foreach (string side in new[] { "_l", "_r" })
+        {
+            var chains = new List<List<int>>();
+            var isFinger = new HashSet<int>();
+            foreach (string f in new[] { "thumb", "index", "middle", "ring", "pinky" })
+            {
+                var c = new List<int>();
+                foreach (string seg in new[] { "_01", "_02", "_03" })
+                    if (jointId.TryGetValue(f + seg + side, out int id) && jointAt.ContainsKey(id)) c.Add(id);
+                if (c.Count < 2) continue;
+                chains.Add(c);
+                foreach (int id in c) isFinger.Add(id);
+                if (jointId.TryGetValue(f + "_04_leaf" + side, out int leaf)) isFinger.Add(leaf);
+            }
+            if (chains.Count < 2 || !jointId.TryGetValue("hand" + side, out int hand)) continue;
+            var a = new List<Vector3[]>();
+            foreach (var c in chains)
+            {
+                var pts = new Vector3[c.Count + 1];
+                for (int i = 0; i < c.Count; i++) pts[i] = root.InverseTransformPoint(jointAt[c[i]].position);
+                Transform last = jointAt[c[c.Count - 1]];
+                pts[c.Count] = last.childCount > 0 ? root.InverseTransformPoint(last.GetChild(0).position) : pts[c.Count - 1] + (pts[c.Count - 1] - pts[c.Count - 2]) * 0.8f;
+                a.Add(pts);
+            }
+
+            var share = new Dictionary<int, float>();      // place -> how much of it the fingers hold
+            for (int p = 0; p < pw.Length; p++)
+            {
+                if (pw[p] == null) continue;
+                float f = 0f;
+                foreach (var kv in pw[p]) if (isFinger.Contains(kv.Key)) f += kv.Value;
+                if (f > 0f) share[p] = f;
+            }
+            for (int round = 0; round < 3; round++)
+            {
+                var next = new Dictionary<int, float>(share.Count);
+                foreach (var kv in share)
+                {
+                    if (nb[kv.Key] == null || nb[kv.Key].Count == 0) { next[kv.Key] = kv.Value; continue; }
+                    float sum = 0f;
+                    foreach (int q in nb[kv.Key]) { share.TryGetValue(q, out float o); sum += o; }
+                    next[kv.Key] = 0.5f * kv.Value + 0.5f * sum / nb[kv.Key].Count;
+                }
+                share = next;
+            }
+
+            var keys = new List<int>(8);
+            foreach (var kv in share)
+            {
+                int p = kv.Key;
+                float f = Mathf.Clamp01(kv.Value), old = 0f;
+                keys.Clear(); keys.AddRange(pw[p].Keys);
+                foreach (int k in keys) if (isFinger.Contains(k)) { old += pw[p][k]; pw[p].Remove(k); }
+                // The rest of the point (hand, forearm) makes room for the new finger share.
+                float rest = 0f;
+                foreach (float v in pw[p].Values) rest += v;
+                if (rest > 1e-5f) { keys.Clear(); keys.AddRange(pw[p].Keys); foreach (int k in keys) pw[p][k] *= (1f - f) / rest; }
+                else Add(pw[p], hand, 1f - f);
+                if (f <= 0.001f) continue;
+
+                int best = 0, seg = 0; float bestD = float.MaxValue, u = 0f;
+                for (int c = 0; c < chains.Count; c++)
+                    for (int sgm = 0; sgm + 1 < a[c].Length; sgm++)
+                    {
+                        Vector3 ab = a[c][sgm + 1] - a[c][sgm];
+                        float t = ab.sqrMagnitude > 1e-12f ? Mathf.Clamp01(Vector3.Dot(at[p] - a[c][sgm], ab) / ab.sqrMagnitude) : 0f;
+                        float d = (at[p] - (a[c][sgm] + ab * t)).magnitude;
+                        if (d < bestD) { bestD = d; best = c; seg = sgm; u = t; }
+                    }
+                float len = (a[best][seg + 1] - a[best][seg]).magnitude;
+                float own = 1f; int other = -1;
+                if (seg > 0)
+                {
+                    float hw = 0.3f * Mathf.Min(len, (a[best][seg] - a[best][seg - 1]).magnitude);
+                    if (u * len < hw) { own = Mathf.SmoothStep(0.5f, 1f, u * len / hw); other = seg - 1; }
+                }
+                if (other < 0 && seg + 1 < chains[best].Count)
+                {
+                    float hw = 0.3f * Mathf.Min(len, (a[best][seg + 2] - a[best][seg + 1]).magnitude);
+                    if ((1f - u) * len < hw) { own = Mathf.SmoothStep(0.5f, 1f, (1f - u) * len / hw); other = seg + 1; }
+                }
+                Add(pw[p], chains[best][seg], f * own);
+                if (other >= 0) Add(pw[p], chains[best][other], f * (1f - own));
+                Normalise(pw[p]);
+            }
+        }
+    }
+
+    static float ToSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        Vector3 ab = b - a;
+        float t = ab.sqrMagnitude > 1e-12f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+        return (p - (a + ab * t)).magnitude;
+    }
+
+    // 4. Elbows, knees, wrists, ankles and knuckles fold like hinges. The sculpts spread each of these folds over the whole
+    //    limb, so a bent arm curved like a hose. Where a point is shared between the two sides of a hinge, the share is made
+    //    more decided: the fold narrows to about the thickness of the limb and the joint reads as a joint.
+    static void Hinges(Dictionary<int, float>[] pw, Dictionary<string, int> jointId, Dictionary<int, Transform> jointAt)
+    {
+        var power = new Dictionary<int, float>();        // by the lower joint of the hinge
+        var upper = new Dictionary<int, int>();
+        foreach (var kv in jointId)
+        {
+            string n = kv.Key.ToLower();
+            float pwr = n.StartsWith("lowerarm_") || n.StartsWith("calf_") ? 3.2f
+                : n.StartsWith("hand_") || n.StartsWith("foot_") || n.StartsWith("ball_") ? 2.6f
+                : n == "head" || n.StartsWith("neck_") ? 1.6f : 0f;
+            if (pwr <= 0f || !jointAt.TryGetValue(kv.Value, out Transform t) || !t.parent) continue;
+            if (!jointId.TryGetValue(t.parent.name, out int up)) continue;
+            power[kv.Value] = pwr; upper[kv.Value] = up;
+        }
+        var keys = new List<int>(8);
+        for (int p = 0; p < pw.Length; p++)
+        {
+            var d = pw[p];
+            if (d == null || d.Count < 2) continue;
+            int a = -1, b = -1; float wa = 0f, wb = 0f;
+            foreach (var kv in d)
+            {
+                if (kv.Value > wa) { b = a; wb = wa; a = kv.Key; wa = kv.Value; }
+                else if (kv.Value > wb) { b = kv.Key; wb = kv.Value; }
+            }
+            if (b < 0) continue;
+            float pwr = upper.TryGetValue(a, out int ua) && ua == b ? power[a] : upper.TryGetValue(b, out int ub) && ub == a ? power[b] : 0f;
+            if (pwr <= 0f) continue;
+            keys.Clear(); keys.AddRange(d.Keys);
+            foreach (int k in keys) d[k] = Mathf.Pow(d[k], pwr);
+            Normalise(d);
         }
     }
 

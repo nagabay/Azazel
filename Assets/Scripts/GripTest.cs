@@ -90,6 +90,7 @@ public class GripTest : MonoBehaviour
     void Run(GameBootstrap boot, string line, Vector3 at)
     {
         string[] f = line.Split(';');
+        if (f[0] == "video") { RunVideo(boot, f, at); return; }
         if (f[0] == "gun")
         {
             GameObject g = GunLibrary.Build(new Item { name = f[1], slot = ItemSlot.Weapon, heroStyle = 1 });
@@ -126,6 +127,17 @@ public class GripTest : MonoBehaviour
         AnimationClip clip = AnimLibrary.Get(clipName, f.Length > 5 && f[5] == "lib" ? false : AnimLibrary.IsSculptRig(root.transform));
         Animator anim = root.GetComponentInChildren<Animator>();
         if (!anim) anim = root.transform.GetChild(0).GetChild(0).gameObject.AddComponent<Animator>();
+        bool human = f.Length > 5 && f[5] == "human";
+        if (human)
+        {
+            Avatar av = HumanRig.Build(anim.gameObject, out string rep);
+            log.Add("human " + f[0] + ": " + rep);
+            clip = null;
+            foreach (string file in new[] { "Assets/ART/HumanAnims/UAL2_Human.fbx", "Assets/ART/HumanAnims/UAL1_Human.fbx" })
+                foreach (Object o in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(file))
+                    if (o is AnimationClip hc && !hc.name.StartsWith("__preview__") && hc.name.Substring(hc.name.LastIndexOf('|') + 1) == clipName) clip = hc;
+            if (av) { anim.avatar = av; anim.Rebind(); }
+        }
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         if (clip)
@@ -134,7 +146,7 @@ public class GripTest : MonoBehaviour
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
             AnimationPlayableOutput output = AnimationPlayableOutput.Create(graph, "Animation", anim);
             AnimationClipPlayable cp = AnimationClipPlayable.Create(graph, clip);
-            cp.SetApplyFootIK(false);
+            cp.SetApplyFootIK(human);
             output.SetSourcePlayable(cp);
             cp.SetTime(t * clip.length);
             graph.Evaluate(0f);
@@ -148,6 +160,7 @@ public class GripTest : MonoBehaviour
         Vector3 mid = at + Vector3.up * (h.height * 0.55f);
         cam.fieldOfView = 30f;
         if (f.Length > 5 && f[5] == "lib") tag += "_LIB";
+        if (human) tag += "_HUM";
         if (f.Length > 5 && f[5] == "enemy") tag += "";
         Snap(mid + tr.right * 5.2f, mid, tag + "_right");
         cam.fieldOfView = 17f;
@@ -157,6 +170,22 @@ public class GripTest : MonoBehaviour
         cam.fieldOfView = 30f;
         Snap(mid + tr.forward * 4.6f + tr.right * 2.4f, mid, tag + "_front");
         Snap(mid + Vector3.up * 4.2f + tr.forward * 3.2f - tr.right * 1.5f, mid, tag + "_iso");
+        if (f.Length > 6 && f[6] == "joints")
+        {
+            // Close views of the places a body folds: elbow, knee, shoulder, hip.
+            float sc = tr.GetChild(0).lossyScale.y;
+            cam.fieldOfView = 16f;
+            foreach (string jn in new[] { "lowerarm_l", "lowerarm_r", "calf_l", "calf_r", "upperarm_l", "upperarm_r", "thigh_l" })
+            {
+                Transform j = Find(tr, jn);
+                if (!j) continue;
+                Vector3 side = jn.EndsWith("_l") ? -tr.right : tr.right;
+                Snap(j.position + side * 2.6f + tr.forward * 1.2f + Vector3.up * 0.2f, j.position, tag + "_J_" + jn + "_out");
+                Snap(j.position - tr.forward * 2.6f + side * 1.0f + Vector3.up * 0.2f, j.position, tag + "_J_" + jn + "_back");
+            }
+            root.SetActive(false);
+            return;
+        }
         Transform hand = Find(tr, "hand_r");
         if (hand)
         {
@@ -167,6 +196,85 @@ public class GripTest : MonoBehaviour
             log.Add(tag + " hand_r lossyScale " + hand.lossyScale.ToString("F3") + " localPos " + hand.localPosition.ToString("F3") + " model scale " + tr.GetChild(0).lossyScale.ToString("F3"));
         }
         root.SetActive(false);
+    }
+
+    // "video;Hero;Clip;seconds": the same clip on the same hero twice, side by side: on the left the way the game plays it
+    // today (joint angles copied as they are), on the right fitted to his own build. Frames go to GripTest/vid.
+    void RunVideo(GameBootstrap boot, string[] f, Vector3 at)
+    {
+        HeroDef h = null;
+        foreach (HeroDef d in HeroDef.All) if (d.modelFile == f[1]) h = d;
+        if (h == null) { log.Add("no hero " + f[1]); return; }
+        float seconds = float.Parse(f[3], System.Globalization.CultureInfo.InvariantCulture);
+        string dir = Path.Combine(Dir, "vid");
+        Directory.CreateDirectory(dir);
+        GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        floor.transform.position = at;
+        floor.transform.localScale = Vector3.one * 3f;
+        floor.GetComponent<Renderer>().material.color = new Color(0.42f, 0.42f, 0.45f);
+
+        var graphs = new PlayableGraph[2];
+        var plays = new AnimationClipPlayable[2];
+        var roots = new GameObject[2];
+        float[] len = new float[2];
+        for (int k = 0; k < 2; k++)
+        {
+            GameObject root = boot.BuildPoseDummy(h, at + Vector3.right * (k == 0 ? -1.25f : 1.25f) * h.height * 0.6f);
+            roots[k] = root;
+            root.AddComponent<EquipmentVisuals>().ShowGear((int)h.style, null, null);
+            Animator anim = root.GetComponentInChildren<Animator>();
+            if (!anim) anim = root.transform.GetChild(0).GetChild(0).gameObject.AddComponent<Animator>();
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            AnimationClip clip = AnimLibrary.Get(f[2], AnimLibrary.IsSculptRig(root.transform));
+            if (k == 1)
+            {
+                Avatar av = HumanRig.Build(anim.gameObject, out string rep);
+                log.Add("human " + f[1] + ": " + rep);
+                clip = null;
+                foreach (string file in new[] { "Assets/ART/HumanAnims/UAL2_Human.fbx", "Assets/ART/HumanAnims/UAL1_Human.fbx" })
+                    foreach (Object o in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(file))
+                        if (o is AnimationClip hc && !hc.name.StartsWith("__preview__") && hc.name.Substring(hc.name.LastIndexOf('|') + 1) == f[2]) clip = hc;
+                if (av) { anim.avatar = av; anim.Rebind(); }
+            }
+            if (!clip) { log.Add("no clip " + f[2] + " side " + k); return; }
+            graphs[k] = PlayableGraph.Create("GripVideo" + k);
+            graphs[k].SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            AnimationPlayableOutput output = AnimationPlayableOutput.Create(graphs[k], "Animation", anim);
+            plays[k] = AnimationClipPlayable.Create(graphs[k], clip);
+            plays[k].SetApplyFootIK(k == 1);
+            output.SetSourcePlayable(plays[k]);
+            len[k] = clip.length;
+        }
+
+        RenderTexture wide = new RenderTexture(960, 540, 24);
+        wide.antiAliasing = 4;
+        RenderTexture keepRt = cam.targetTexture;
+        cam.targetTexture = wide;
+        cam.fieldOfView = 21f;
+        Vector3 mid = at + Vector3.up * (h.height * 0.5f);
+        Transform tr = roots[0].transform;
+        cam.transform.position = mid + tr.forward * 9.5f + tr.right * 2.2f + Vector3.up * 0.8f;
+        cam.transform.rotation = Quaternion.LookRotation(mid - cam.transform.position, Vector3.up);
+        int frames = Mathf.RoundToInt(seconds * 30f);
+        Texture2D tex = new Texture2D(wide.width, wide.height, TextureFormat.RGB24, false);
+        for (int i = 0; i < frames; i++)
+        {
+            float t = i / 30f;
+            for (int k = 0; k < 2; k++) { plays[k].SetTime(t % len[k]); graphs[k].Evaluate(0f); }
+            cam.Render();
+            RenderTexture prev = RenderTexture.active;
+            RenderTexture.active = wide;
+            tex.ReadPixels(new Rect(0, 0, wide.width, wide.height), 0, 0);
+            tex.Apply();
+            RenderTexture.active = prev;
+            File.WriteAllBytes(Path.Combine(dir, f[1] + "_" + f[2] + "_" + i.ToString("0000") + ".jpg"), tex.EncodeToJPG(88));
+        }
+        Destroy(tex);
+        cam.targetTexture = keepRt;
+        for (int k = 0; k < 2; k++) { graphs[k].Destroy(); roots[k].SetActive(false); }
+        floor.SetActive(false);
+        log.Add("video " + f[1] + " " + f[2] + " frames " + frames + " lengths " + len[0].ToString("F2") + " / " + len[1].ToString("F2"));
     }
 
     void Snap(Vector3 from, Vector3 to, string name, Vector3? up = null)

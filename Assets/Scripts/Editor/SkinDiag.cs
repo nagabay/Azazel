@@ -133,6 +133,37 @@ static class SkinDiag
             }
         int open = 0; foreach (int c in use.Values) if (c == 1) open++;
 
+        // How wide the fold is at each hinge: the share of the lower part, by distance along the limb from the joint.
+        string[][] hinges = { new[] { "upperarm_l", "lowerarm_l", "hand_l" }, new[] { "thigh_l", "calf_l", "foot_l" }, new[] { "lowerarm_l", "hand_l", "middle_01_l" },
+                              new[] { "calf_l", "foot_l", "ball_l" }, new[] { "clavicle_l", "upperarm_l", "lowerarm_l" }, new[] { "pelvis", "thigh_l", "calf_l" }, new[] { "spine_03", "neck_01", "Head" } };
+        var tf = new Dictionary<string, Transform>();
+        foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) if (!tf.ContainsKey(t.name)) tf[t.name] = t;
+        foreach (string[] hg in hinges)
+        {
+            if (!tf.ContainsKey(hg[0]) || !tf.ContainsKey(hg[1]) || !tf.ContainsKey(hg[2]) || !names.ContainsKey(hg[0]) || !names.ContainsKey(hg[1])) continue;
+            Vector3 J = go.transform.InverseTransformPoint(tf[hg[1]].position), E = go.transform.InverseTransformPoint(tf[hg[2]].position);
+            Vector3 P0 = go.transform.InverseTransformPoint(tf[hg[0]].position);
+            Vector3 axis = (E - J).normalized;
+            int ia = names[hg[0]], ib = names[hg[1]];
+            const int NB = 13; float step = 0.02f * h / 2f;   // bins of about 2 cm on a 2 m body
+            float[] sum = new float[NB], rad = new float[NB]; int[] cnt = new int[NB];
+            for (int i = 0; i < pos.Count; i++)
+            {
+                w[i].TryGetValue(ia, out float wa); w[i].TryGetValue(ib, out float wb);
+                if (wa + wb < 0.6f) continue;
+                Vector3 d = pos[i] - J;
+                float along = Vector3.Dot(d, axis);
+                int bin = Mathf.RoundToInt(along / step) + NB / 2;
+                if (bin < 0 || bin >= NB) continue;
+                sum[bin] += wb / (wa + wb); rad[bin] += (d - axis * along).magnitude; cnt[bin]++;
+            }
+            var line = new StringBuilder($"    fold {hg[0]}>{hg[1]} (upper {(J - P0).magnitude:0.00} m, lower {(E - J).magnitude:0.00} m, step {step * 100f:0.0} cm): ");
+            for (int b = 0; b < NB; b++) line.Append(cnt[b] == 0 ? " --" : $" {sum[b] / cnt[b]:0.00}");
+            float r = 0f; int rc = 0; for (int b = NB / 2 - 1; b <= NB / 2 + 1; b++) { r += rad[b]; rc += cnt[b]; }
+            line.Append($"  radius {(rc > 0 ? r / rc : 0f) * 100f:0.0} cm");
+            sb.AppendLine(line.ToString());
+        }
+
         sb.Insert(0, $"{path}: height {h:0.00} verts {pos.Count} places {unique} | same place, different joints: {splitGroups} (between parts {splitAcross}, worst {worst:0.00}) | edges {edges} torn>0.6 {torn} torn>1.2 {veryTorn} | open edges {open}\n");
         var top = new List<KeyValuePair<string, int>>(tornBones);
         top.Sort((x, y) => y.Value.CompareTo(x.Value));

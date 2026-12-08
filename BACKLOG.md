@@ -26,3 +26,13 @@ Things that were asked for and are not done yet. Whoever picks one up: delete it
   follow the same joints, and stray points are blended with their neighbours. A few small holes are left where a model
   has no surface at all (the Brute's shirt near the collar): those need the model itself patched in Blender.
 - `StageTest/skindiag.txt` (one model path per line) writes a report of a model's skin to `StageTest/skindiag_out.txt`.
+- Joints: `SkinMend` also narrows the fold at elbows, knees, wrists and ankles (the sculpts spread it over the whole limb,
+  so a bent arm curved like a hose). It is a correction of what the sculpts came with, not a repaint: a proper pass in
+  Blender (weights painted by hand at shoulder, elbow and knee, a twist joint in the forearm) would go further.
+- Hands: every hero's closed hand crumples, because the sculpted hands are modelled half closed with the fingers partly
+  grown together. Needs new hands on the models (open, fingers apart), then `SkinMend.RebuildFingers` can be switched on.
+- Fitting the animations to each body (trial, Dec 8): `HumanRig.cs` describes a sculpted character to Unity as a human
+  figure at run time; `Azazel > Set Up Human Animations` makes human-motion copies of both animation libraries in
+  `Assets/ART/HumanAnims` (about 40 MB, not in the repo yet). Tried on the Brute in the pose test only
+  (`GripTest/request.txt`: `Brute;;Jog_Fwd_Loop;0.25;;human` and `video;Brute;Walk_Loop;3`). Not used by the game yet:
+  `CharacterAnimator` still plays the plain clips. Fingers are left out of the fit on purpose (see Hands).

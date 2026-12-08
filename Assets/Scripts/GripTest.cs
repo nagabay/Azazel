@@ -56,6 +56,7 @@ public class GripTest : MonoBehaviour
             if (line.Length == 0 || line.StartsWith("#")) continue;
             Vector3 at = new Vector3(600f + n * 12f, 300f, 600f);
             n++;
+            if (line.StartsWith("video;")) { yield return StartCoroutine(RunVideo(boot, line.Split(';'), at)); continue; }
             try { Run(boot, line, at); }
             catch (System.Exception e) { log.Add("ERROR " + line + " : " + e); }
             yield return null;
@@ -90,7 +91,7 @@ public class GripTest : MonoBehaviour
     void Run(GameBootstrap boot, string line, Vector3 at)
     {
         string[] f = line.Split(';');
-        if (f[0] == "video") { RunVideo(boot, f, at); return; }
+        if (f[0] == "survey") { RunSurvey(boot, f, at); return; }
         if (f[0] == "gun")
         {
             GameObject g = GunLibrary.Build(new Item { name = f[1], slot = ItemSlot.Weapon, heroStyle = 1 });
@@ -198,13 +199,121 @@ public class GripTest : MonoBehaviour
         root.SetActive(false);
     }
 
+    static AnimationClip HumanClip(string name)
+    {
+        AnimationClip clip = null;
+        foreach (string file in new[] { "Assets/ART/HumanAnims/UAL2_Human.fbx", "Assets/ART/HumanAnims/UAL1_Human.fbx" })
+            foreach (Object o in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(file))
+                if (o is AnimationClip hc && !hc.name.StartsWith("__preview__") && hc.name.Substring(hc.name.LastIndexOf('|') + 1) == name) clip = hc;
+        return clip;
+    }
+
+    // A hero by name, or any character model by its path ("Assets/ART/Enemies/Runner.fbx").
+    GameObject MakeDummy(GameBootstrap boot, string who, Vector3 at, out float height)
+    {
+        height = 1.9f;
+        foreach (HeroDef d in HeroDef.All)
+            if (d.modelFile == who)
+            {
+                height = d.height;
+                GameObject r = boot.BuildPoseDummy(d, at);
+                if (r) r.AddComponent<EquipmentVisuals>().ShowGear((int)d.style, null, null);
+                return r;
+            }
+        GameObject body = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(who);
+        if (!body) return null;
+        GameObject root = new GameObject("Dummy " + Path.GetFileNameWithoutExtension(who));
+        root.transform.position = at;
+        CharacterBuilder.Build(body, null, root.transform, height, 0f, false);
+        return root;
+    }
+
+    // How far the shoulders, the hips and the head are turned away from where the figure is meant to face (degrees).
+    static string Facing(GameObject root)
+    {
+        Transform t = root.transform;
+        float Yaw(string l, string r)
+        {
+            Transform a = Find(t, l), b = Find(t, r);
+            if (!a || !b) return 0f;
+            Vector3 v = b.position - a.position; v.y = 0f;
+            return Vector3.SignedAngle(t.right, v, Vector3.up);
+        }
+        Transform head = Find(t, "head");
+        Vector3 hf = head ? head.position - t.position : Vector3.zero;
+        return $"shoulders {Yaw("upperarm_l", "upperarm_r"):0} hips {Yaw("thigh_l", "thigh_r"):0} feet {Yaw("foot_l", "foot_r"):0}";
+    }
+
+    // Whether the game gives this figure the clips made for the sculpted skeleton (it looks at the model's holder).
+    static bool Sculpt(GameObject root) =>
+        AnimLibrary.IsSculptRig(root.transform) || (root.transform.childCount > 0 && AnimLibrary.IsSculptRig(root.transform.GetChild(0)));
+
+    static void PoseAt(GameObject root, AnimationClip clip, float t01, bool human)
+    {
+        Animator anim = root.GetComponentInChildren<Animator>();
+        if (!anim) anim = root.transform.GetChild(0).GetChild(0).gameObject.AddComponent<Animator>();
+        anim.applyRootMotion = false;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        if (!clip) return;
+        PlayableGraph graph = PlayableGraph.Create("GripPose");
+        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+        AnimationPlayableOutput output = AnimationPlayableOutput.Create(graph, "Animation", anim);
+        AnimationClipPlayable cp = AnimationClipPlayable.Create(graph, clip);
+        cp.SetApplyFootIK(human);
+        output.SetSourcePlayable(cp);
+        cp.SetTime(t01 * clip.length);
+        graph.Evaluate(0f);
+        graph.Destroy();
+        anim.enabled = false;
+    }
+
+    // "survey;Clip;0.3": every character model of the game in that pose, twice: as the game plays it today (left) and fitted
+    // to its own build (right). One picture per model in GripTest/out, and a line in the log saying whether the fit worked.
+    void RunSurvey(GameBootstrap boot, string[] f, Vector3 at)
+    {
+        float t = float.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture);
+        var who = new List<string>();
+        foreach (HeroDef d in HeroDef.All) who.Add(d.modelFile);
+        foreach (string folder in new[] { "Enemies", "Cult", "NPCs", "Townsfolk", "Story" })
+        {
+            string[] files = Directory.GetFiles(Path.Combine(Application.dataPath, "ART/" + folder), "*.fbx");
+            System.Array.Sort(files);
+            foreach (string file in files) who.Add("Assets/ART/" + folder + "/" + Path.GetFileName(file));
+        }
+        AnimationClip humanClip = HumanClip(f[1]);
+        if (!humanClip) { log.Add("no human clip " + f[1]); return; }
+        RenderTexture wide = new RenderTexture(640, 400, 24);
+        wide.antiAliasing = 4;
+        RenderTexture keepRt = rt;
+        cam.targetTexture = wide; rt = wide;
+        int n = 0;
+        foreach (string w in who)
+        {
+            Vector3 here = at + Vector3.forward * 14f * (n++ + 1);
+            string label = Path.GetFileNameWithoutExtension(w);
+            GameObject a = MakeDummy(boot, w, here - Vector3.right * 0.85f, out float height);
+            if (!a) { log.Add("survey " + label + ": no model"); continue; }
+            if (!a.GetComponentInChildren<SkinnedMeshRenderer>()) { log.Add("survey " + label + ": not a figure"); a.SetActive(false); continue; }
+            PoseAt(a, AnimLibrary.Get(f[1], Sculpt(a)), t, false);
+            GameObject b = MakeDummy(boot, w, here + Vector3.right * 0.85f, out height);
+            Animator anim = b.GetComponentInChildren<Animator>();
+            if (!anim) anim = b.transform.GetChild(0).GetChild(0).gameObject.AddComponent<Animator>();
+            Avatar av = HumanRig.Build(anim.gameObject, out string rep);
+            log.Add("survey " + label + ": " + rep);
+            if (av) { anim.avatar = av; anim.Rebind(); PoseAt(b, humanClip, t, true); }
+            if (n <= 5) log.Add("   turn " + label + ": as today " + Facing(a) + " | fitted " + Facing(b));
+            Vector3 mid = here + Vector3.up * (height * 0.5f);
+            cam.fieldOfView = 24f;
+            Snap(mid + a.transform.forward * 7.2f + a.transform.right * 2.4f + Vector3.up * 0.5f, mid, "S_" + label);
+            a.SetActive(false); b.SetActive(false);
+        }
+        rt = keepRt; cam.targetTexture = keepRt;
+    }
+
     // "video;Hero;Clip;seconds": the same clip on the same hero twice, side by side: on the left the way the game plays it
     // today (joint angles copied as they are), on the right fitted to his own build. Frames go to GripTest/vid.
-    void RunVideo(GameBootstrap boot, string[] f, Vector3 at)
+    IEnumerator RunVideo(GameBootstrap boot, string[] f, Vector3 at)
     {
-        HeroDef h = null;
-        foreach (HeroDef d in HeroDef.All) if (d.modelFile == f[1]) h = d;
-        if (h == null) { log.Add("no hero " + f[1]); return; }
         float seconds = float.Parse(f[3], System.Globalization.CultureInfo.InvariantCulture);
         string dir = Path.Combine(Dir, "vid");
         Directory.CreateDirectory(dir);
@@ -213,20 +322,22 @@ public class GripTest : MonoBehaviour
         floor.transform.localScale = Vector3.one * 3f;
         floor.GetComponent<Renderer>().material.color = new Color(0.42f, 0.42f, 0.45f);
 
+        float hgt = 1.9f;
+        string vname = Path.GetFileNameWithoutExtension(f[1]);
         var graphs = new PlayableGraph[2];
         var plays = new AnimationClipPlayable[2];
         var roots = new GameObject[2];
         float[] len = new float[2];
         for (int k = 0; k < 2; k++)
         {
-            GameObject root = boot.BuildPoseDummy(h, at + Vector3.right * (k == 0 ? -1.25f : 1.25f) * h.height * 0.6f);
+            GameObject root = MakeDummy(boot, f[1], at + Vector3.right * (k == 0 ? -1.25f : 1.25f) * 1.2f, out hgt);
+            if (!root) { log.Add("no model " + f[1]); yield break; }
             roots[k] = root;
-            root.AddComponent<EquipmentVisuals>().ShowGear((int)h.style, null, null);
             Animator anim = root.GetComponentInChildren<Animator>();
             if (!anim) anim = root.transform.GetChild(0).GetChild(0).gameObject.AddComponent<Animator>();
             anim.applyRootMotion = false;
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            AnimationClip clip = AnimLibrary.Get(f[2], AnimLibrary.IsSculptRig(root.transform));
+            AnimationClip clip = AnimLibrary.Get(f[2], Sculpt(root));
             if (k == 1)
             {
                 Avatar av = HumanRig.Build(anim.gameObject, out string rep);
@@ -237,7 +348,7 @@ public class GripTest : MonoBehaviour
                         if (o is AnimationClip hc && !hc.name.StartsWith("__preview__") && hc.name.Substring(hc.name.LastIndexOf('|') + 1) == f[2]) clip = hc;
                 if (av) { anim.avatar = av; anim.Rebind(); }
             }
-            if (!clip) { log.Add("no clip " + f[2] + " side " + k); return; }
+            if (!clip) { log.Add("no clip " + f[2] + " side " + k); yield break; }
             graphs[k] = PlayableGraph.Create("GripVideo" + k);
             graphs[k].SetTimeUpdateMode(DirectorUpdateMode.Manual);
             AnimationPlayableOutput output = AnimationPlayableOutput.Create(graphs[k], "Animation", anim);
@@ -252,7 +363,7 @@ public class GripTest : MonoBehaviour
         RenderTexture keepRt = cam.targetTexture;
         cam.targetTexture = wide;
         cam.fieldOfView = 21f;
-        Vector3 mid = at + Vector3.up * (h.height * 0.5f);
+        Vector3 mid = at + Vector3.up * (hgt * 0.5f);
         Transform tr = roots[0].transform;
         cam.transform.position = mid + tr.forward * 9.5f + tr.right * 2.2f + Vector3.up * 0.8f;
         cam.transform.rotation = Quaternion.LookRotation(mid - cam.transform.position, Vector3.up);
@@ -262,13 +373,14 @@ public class GripTest : MonoBehaviour
         {
             float t = i / 30f;
             for (int k = 0; k < 2; k++) { plays[k].SetTime(t % len[k]); graphs[k].Evaluate(0f); }
+            yield return null;      // the skin only follows the joints once per frame: all the frames in one go came out identical
             cam.Render();
             RenderTexture prev = RenderTexture.active;
             RenderTexture.active = wide;
             tex.ReadPixels(new Rect(0, 0, wide.width, wide.height), 0, 0);
             tex.Apply();
             RenderTexture.active = prev;
-            File.WriteAllBytes(Path.Combine(dir, f[1] + "_" + f[2] + "_" + i.ToString("0000") + ".jpg"), tex.EncodeToJPG(88));
+            File.WriteAllBytes(Path.Combine(dir, vname + "_" + f[2] + "_" + i.ToString("0000") + ".jpg"), tex.EncodeToJPG(88));
         }
         Destroy(tex);
         cam.targetTexture = keepRt;

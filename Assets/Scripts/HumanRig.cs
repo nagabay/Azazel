@@ -27,7 +27,7 @@ public static class HumanRig
     };
 
     // model: the object that carries the Animator (the imported model's own root). Returns null when the body is not a human figure.
-    public static Avatar Build(GameObject model, out string report, bool fingers = false)
+    public static Avatar Build(GameObject model, out string report, bool fingers = false, bool shoulders = false)
     {
         Transform[] all = model.GetComponentsInChildren<Transform>(true);
         var byName = new Dictionary<string, Transform>();
@@ -46,7 +46,9 @@ public static class HumanRig
         // The reference stance Unity measures a human figure in: arms straight out to the sides, legs straight down.
         Transform ul = J("upperarm_l"), ur = J("upperarm_r");
         if (!ul || !ur || !J("pelvis")) { report = "not a human skeleton"; return null; }
-        Vector3 left = ul.position - ur.position; left.y = 0f; left.Normalize();
+        // Left and right are read off the hips: shoulders can be lopsided (the Doctor carries a machine on one).
+        Transform tl = J("thigh_l"), tr = J("thigh_r");
+        Vector3 left = tl && tr ? tl.position - tr.position : ul.position - ur.position; left.y = 0f; left.Normalize();
         Vector3 fwd = Vector3.Cross(-left, Vector3.up).normalized;
         foreach (string s in new[] { "_l", "_r" })
         {
@@ -71,9 +73,19 @@ public static class HumanRig
         // forward: only the top of its skeleton is described differently, the real model is not touched.
         Vector3 localFwd = model.transform.InverseTransformDirection(fwd); localFwd.y = 0f;
         Quaternion turn = localFwd.sqrMagnitude > 1e-6f ? Quaternion.FromToRotation(localFwd.normalized, Vector3.forward) : Quaternion.identity;
-        if (Vector3.Dot(localFwd.normalized, Vector3.forward) < -0.999f) turn = Quaternion.AngleAxis(180f, Vector3.up);
+        // Models face straight along one of their axes: the small skew of an uneven body is not a turn.
+        float yaw = Mathf.Round(Vector3.SignedAngle(localFwd.normalized, Vector3.forward, Vector3.up) / 90f) * 90f;
+        turn = Quaternion.AngleAxis(yaw, Vector3.up);
         Transform top = J("pelvis");
         while (top.parent && top.parent != model.transform) top = top.parent;
+
+        string check = "";
+        foreach (string sd in new[] { "_l", "_r" })
+        {
+            Transform ua = J("upperarm" + sd), la = J("lowerarm" + sd), ha = J("hand" + sd), cl = J("clavicle" + sd);
+            Vector3 side = sd == "_l" ? left : -left;
+            if (ua && la && ha) check += $" arm{sd} {Vector3.Angle(la.position - ua.position, side):0}/{Vector3.Angle(ha.position - la.position, side):0} parent {ua.parent.name}>{la.parent.name}>{ha.parent.name}" + (cl ? $" clav {Vector3.Angle(ua.position - cl.position, side):0}" : "");
+        }
 
         var skeleton = new List<SkeletonBone>();
         foreach (Transform t in all)
@@ -90,6 +102,7 @@ public static class HumanRig
             // Fingers are left out: the sculpted hands are modelled half closed, with the fingers partly grown together, and a
             // clip's finger motion on top of that crumples them. They keep their sculpted shape; HandPose closes them on a grip.
             if (!fingers && (Map[i].StartsWith("Left ") || Map[i].StartsWith("Right "))) continue;
+            if (!shoulders && Map[i].EndsWith("Shoulder")) continue;
             Transform t = J(Map[i + 1]);
             if (!t) { missing++; continue; }
             HumanBone hb = new HumanBone { humanName = Map[i], boneName = t.name };
@@ -104,7 +117,7 @@ public static class HumanRig
         };
         Avatar a = AvatarBuilder.BuildHumanAvatar(model, d);
         for (int i = 0; i < all.Length; i++) all[i].localRotation = keep[i];
-        report = $"facing {localFwd.normalized.ToString("F2")} top {top.name} joints {human.Count} missing {missing} valid {(a ? a.isValid : false)} human {(a ? a.isHuman : false)}";
+        report = $"facing {localFwd.normalized.ToString("F2")} top {top.name} joints {human.Count} missing {missing} valid {(a ? a.isValid : false)} human {(a ? a.isHuman : false)}{check}";
         if (!a || !a.isValid || !a.isHuman) return null;
         a.name = model.name + " human";
         return a;

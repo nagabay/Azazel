@@ -10,6 +10,7 @@ public static class AnimLibrary
     static Dictionary<string, AnimationClip> clips = new Dictionary<string, AnimationClip>();
 
     public static bool Loaded => clips.Count > 0;
+    public static IEnumerable<string> Names { get { var all = new SortedSet<string>(clips.Keys); all.UnionWith(sculpt.Keys); return all; } }
 
     public static void Load(string path)
     {

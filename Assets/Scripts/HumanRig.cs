@@ -7,6 +7,8 @@ using UnityEngine;
 // ground and the hands end up where the clip meant them to be.
 public static class HumanRig
 {
+    public static float TestSpacing = -1f;   // the pose test tries values with this
+
     static readonly string[] Map =
     {
         "Hips", "pelvis", "Spine", "spine_01", "Chest", "spine_02", "UpperChest", "spine_03", "Neck", "neck_01", "Head", "head",
@@ -87,6 +89,12 @@ public static class HumanRig
             if (ua && la && ha) check += $" arm{sd} {Vector3.Angle(la.position - ua.position, side):0}/{Vector3.Angle(ha.position - la.position, side):0} parent {ua.parent.name}>{la.parent.name}>{ha.parent.name}" + (cl ? $" clav {Vector3.Angle(ua.position - cl.position, side):0}" : "");
         }
 
+        // How far apart the feet must stay. The clips were made on a slim figure whose feet pass close to each other; a body
+        // with heavy thighs needs room between them or the legs run through one another.
+        float spacing = TestSpacing >= 0f ? TestSpacing : 0f;
+        Transform tl2 = J("thigh_l"), tr2 = J("thigh_r"), fl2 = J("foot_l");
+        if (tl2 && tr2 && fl2) check += $" hips {(tl2.position - tr2.position).magnitude / Mathf.Max(0.01f, (tl2.position - fl2.position).magnitude):0.00}";
+
         var skeleton = new List<SkeletonBone>();
         foreach (Transform t in all)
         {
@@ -113,7 +121,7 @@ public static class HumanRig
         {
             human = human.ToArray(), skeleton = skeleton.ToArray(),
             upperArmTwist = 0.5f, lowerArmTwist = 0.5f, upperLegTwist = 0.5f, lowerLegTwist = 0.5f,
-            armStretch = 0.05f, legStretch = 0.05f, feetSpacing = 0f, hasTranslationDoF = false
+            armStretch = 0.05f, legStretch = 0.05f, feetSpacing = spacing, hasTranslationDoF = false
         };
         Avatar a = AvatarBuilder.BuildHumanAvatar(model, d);
         for (int i = 0; i < all.Length; i++) all[i].localRotation = keep[i];

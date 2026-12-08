@@ -40,8 +40,8 @@ Things that were asked for and are not done yet. Whoever picks one up: delete it
   same fitted or not, and the cult members and townsfolk come out worse fitted (swollen hips, a crouch). Parked: the game
   keeps playing the plain clips. `HumanRig.cs`, `HumanAnimSetup.cs` and the `survey` / `video` lines of the pose test stay
   for whoever tries again. In the pose test's side-by-side pictures the LEFT figure is always the game as it is today.
-- Heroes first (asked Dec 8). Done: the Brute swings like a heavy man (`TreeChopping_Loop` + `Sword_Regular_A` instead of
-  the sword lunges). Still open, in the order they show in play: hands crumple on every grip (needs new hands on the
+- Heroes first (asked Dec 8). Tried and taken back the same day: the Brute chopping upright (`TreeChopping_Loop`) instead of
+  the sword lunges; Nadav preferred the lunges. Still open, in the order they show in play: hands crumple on every grip (needs new hands on the
   models); the second hand does not hold a two-handed weapon; the Brute carries his weapon upright against his chest
   when standing; the Wrecking Maul and the Club Hammer are drawn far too big; an attack takes over the whole body, so
   a hero who strikes while moving slides; there are no sideways or backward walks in either library (only Walk, Jog,

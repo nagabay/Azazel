@@ -54,9 +54,7 @@ public class HeroDef
             health = 240f, moveSpeed = 5.6f, height = 1.95f, width = 1.15f,
             hair = new[] { "Hair_Buzzed", "Hair_Beard", "Eyebrows_Regular" },
             idleClip = "Idle_Loop", moveClip = "Jog_Fwd_Loop", attackClip = "Sword_Attack", attackAnimSpeed = 1.8f,
-            // A heavy man with a heavy tool: an overhead chop with both hands and a wide sweep, feet planted. (The sword fighter's
-            // lunges he used before - Sword_Regular_B, Sword_Attack - folded him over his own knees.)
-            attackCycle = new[] { "TreeChopping_Loop", "Sword_Regular_A" }, attackCycleSpeed = new[] { 1.15f, 0.75f },
+            attackCycle = new[] { "Sword_Regular_A", "Sword_Regular_B", "Sword_Attack" }, attackCycleSpeed = new[] { 0.75f, 0.85f, 1.8f },
             showcaseClips = new[] { "Sword_Idle", "Idle_Loop" },
             suggestedNames = new[] { "Rocco", "Moose", "Butch", "Tank", "Big Sal" }
         },

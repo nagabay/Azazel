@@ -19,3 +19,10 @@ Things that were asked for and are not done yet. Whoever picks one up: delete it
   bring them home). Later: a job written for each region.
 - A job that was taken but not finished starts over when a save is loaded (finished jobs are remembered).
 - Sneaking has no crouched walk of its own yet: the hero walks at half speed with the ordinary walk.
+
+## Characters: look and movement
+
+- The skin of the sculpted characters is mended on import (`Assets/Scripts/Editor/SkinMend.cs`): points in the same place
+  follow the same joints, and stray points are blended with their neighbours. A few small holes are left where a model
+  has no surface at all (the Brute's shirt near the collar): those need the model itself patched in Blender.
+- `StageTest/skindiag.txt` (one model path per line) writes a report of a model's skin to `StageTest/skindiag_out.txt`.

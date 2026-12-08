@@ -26,6 +26,18 @@ public class Item
     public string power;        // Legendary / Unique only: a skill-tree rule this item grants one extra rank of (see LegendaryPowers)
 
     public bool IsWeapon => slot == ItemSlot.Weapon;
+
+    // Weapons are not tied to one hero: anyone can pick up, carry and use any of them. But each kind was made for one hero's
+    // way of fighting (heroStyle), and in other hands it is clumsy: it hits for less and is slower, and its own trick is lost.
+    public const float MisfitDamage = 0.6f, MisfitSpeed = 0.8f;
+    public bool FitsHero(HeroDef hero) => !IsWeapon || hero == null || heroStyle == (int)hero.style;
+    // A line for the item's details when the weapon was not made for this hero (null when it fits or is not a weapon).
+    public string FitNote(HeroDef hero)
+    {
+        if (FitsHero(hero)) return null;
+        string maker = HeroDef.All[Mathf.Clamp(heroStyle, 0, HeroDef.All.Length - 1)].name;
+        return $"<color=#FF8A5C>Made for {maker}. You can use it, but not well: {Mathf.RoundToInt((1f - MisfitDamage) * 100f)}% less damage, {Mathf.RoundToInt((1f - MisfitSpeed) * 100f)}% slower attacks.</color>";
+    }
     public bool IsMagazine => slot == ItemSlot.Magazine;
     // The Brute's big weapons take both hands: no shield while one is held (see PlayerStats.Equip).
     public bool TwoHanded => IsWeapon && heroStyle == 0 && IsTwoHandedName(name);
@@ -134,6 +146,9 @@ public static class ItemGenerator
     static readonly string[] Amulets = { "Neural Implant", "Dog Tags", "Stim Injector", "Saint Medallion" };
     static readonly string[] Rings = { "Signal Jammer", "Smart Ring", "Exo Brace", "Cult Signet" };
 
+    public static string[][] AllWeapons => Weapons;
+    public static string[][] AllOffhands => Offhands;
+
     static readonly string[] MagicPrefixes = { "Reinforced", "Sturdy", "Tuned", "Sharpened" };
     static readonly string[] RarePrefixes = { "Brutal", "Hexed", "Overclocked", "Blessed", "Feral", "Hollow", "Burning", "Silent" };
     static readonly string[] LegendarySuffixes = { "of the Gate", "of the Fallen City", "of the Last Shift", "of the Long Night" };
@@ -142,12 +157,21 @@ public static class ItemGenerator
     static readonly float[] RarityPower = { 1f, 1.15f, 1.35f, 1.6f, 1.8f };
     static readonly int[] RarityAffixes = { 0, 1, 2, 3, 4 };
 
+    public static bool AnyHeroWeapons = true;     // weapons of every hero's kind turn up, whoever is playing
+    static bool ownWeapon;                        // set while the starting weapon is made
+
     public static Item Generate(int heroStyle, int level, float luck, ItemSlot? forceSlot = null, Rarity? forceRarity = null)
     {
         Rarity rarity = forceRarity ?? RollRarity(luck);
         ItemSlot slot = forceSlot ?? (ItemSlot)UnityEngine.Random.Range(0, Item.UsesMagazines(heroStyle) ? 9 : 8);
         if (slot == ItemSlot.Magazine && !Item.UsesMagazines(heroStyle)) slot = ItemSlot.Ring;
-        var item = new Item { slot = slot, rarity = rarity, heroStyle = heroStyle };
+        // Weapons found in the world come from every hero's arsenal: about half the time one made for this hero, otherwise
+        // one of the others' (see Item.FitsHero). A forced slot with ownWeapon set (the starting weapon) is always the hero's own.
+        int family = heroStyle;
+        if (slot == ItemSlot.Weapon && AnyHeroWeapons && !ownWeapon && UnityEngine.Random.value < 0.5f)
+            family = (heroStyle + UnityEngine.Random.Range(1, Weapons.Length)) % Weapons.Length;
+        var item = new Item { slot = slot, rarity = rarity, heroStyle = family };
+        heroStyle = family;
 
         item.itemPower = Mathf.Max(10, Mathf.RoundToInt((80 + level * 12 + UnityEngine.Random.Range(-8, 9)) * RarityPower[(int)rarity]));
         item.baseValue = slot == ItemSlot.Weapon ? item.itemPower * 0.3f : slot == ItemSlot.Magazine ? Mathf.Clamp(item.itemPower * 0.22f, 10f, 120f) : item.itemPower * 0.12f;
@@ -170,9 +194,20 @@ public static class ItemGenerator
         return item;
     }
 
+    // A weapon of the hero's own kind, whatever turns up elsewhere (rewards made for him).
+    public static Item OwnWeapon(int heroStyle, int level, float luck, Rarity rarity)
+    {
+        ownWeapon = true;
+        Item w = Generate(heroStyle, level, luck, ItemSlot.Weapon, rarity);
+        ownWeapon = false;
+        return w;
+    }
+
     public static Item Starter(int heroStyle)
     {
+        ownWeapon = true;
         Item w = Generate(heroStyle, 1, 0f, ItemSlot.Weapon, Rarity.Common);
+        ownWeapon = false;
         w.itemPower = 80;
         w.baseValue = 24f;
         return w;

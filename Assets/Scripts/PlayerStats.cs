@@ -29,6 +29,7 @@ public class PlayerStats : MonoBehaviour
     public int grenadeType;
     public int story;                             // story steps done: the Rift Engine, the First Herald, Ada freed
     public int adaBrief;                          // bit n: Ada has briefed stage n and handed out its side jobs
+    public long npcJobs;                          // bit (stage * 3 + shopkeeper): that shopkeeper's side job on that stage is done and paid
     public List<Item> inventory = new List<Item>();
 
     public event Action OnChanged;
@@ -49,10 +50,12 @@ public class PlayerStats : MonoBehaviour
         return t;
     }
 
-    public float WeaponDamage => equipped[(int)ItemSlot.Weapon] != null ? equipped[(int)ItemSlot.Weapon].baseValue : 15f;
+    // A weapon made for another hero's way of fighting is clumsy in these hands (Item.FitsHero).
+    public bool WeaponFits => equipped[(int)ItemSlot.Weapon] == null || equipped[(int)ItemSlot.Weapon].FitsHero(hero);
+    public float WeaponDamage => equipped[(int)ItemSlot.Weapon] != null ? equipped[(int)ItemSlot.Weapon].baseValue * (WeaponFits ? 1f : Item.MisfitDamage) : 15f;
     public float DamageMultiplier => (1f + Total(Stat.Damage) / 100f) * (1f + (level - 1) * 0.05f);
     public float MaxHealth => hero.health * (1f + (level - 1) * 0.08f) * (1f + (Tree ? Tree.StatBonus(Stat.MaxHealth) : 0f) / 100f) + Total(Stat.MaxHealth);
-    public float AttackSpeedMultiplier => 1f + Total(Stat.AttackSpeed) / 100f;
+    public float AttackSpeedMultiplier => (1f + Total(Stat.AttackSpeed) / 100f) * (WeaponFits ? 1f : Item.MisfitSpeed);
     public float MoveSpeed => hero.moveSpeed * (1f + Total(Stat.MoveSpeed) / 100f);
     public float CritChance => Mathf.Clamp01(0.05f + Total(Stat.CritChance) / 100f);
 
@@ -125,6 +128,8 @@ public class PlayerStats : MonoBehaviour
         inventory.Remove(it);
         if (equipped[s] != null) inventory.Add(equipped[s]);
         equipped[s] = it;
+        if (it.IsWeapon && !it.FitsHero(hero))
+            equipNote = $"The {it.name} was made for {HeroDef.All[Mathf.Clamp(it.heroStyle, 0, HeroDef.All.Length - 1)].name}: you hit for less and slower with it.";
         if (it.TwoHanded && equipped[(int)ItemSlot.Offhand] != null)
         {
             inventory.Add(equipped[(int)ItemSlot.Offhand]);

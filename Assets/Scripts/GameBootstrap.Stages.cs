@@ -141,7 +141,9 @@ public partial class GameBootstrap
         {
             v.stock.Clear();
             if (v.kind == VendorKind.Gunsmith)
-                for (int i = 0; i < 6; i++) v.stock.Add(ItemGenerator.Generate(style, lvl + Random.Range(0, 3), 0.4f, i < 4 ? ItemSlot.Weapon : ItemSlot.Offhand, RollShopRarity()));
+                for (int i = 0; i < 6; i++)
+                    v.stock.Add(i < 2 ? ItemGenerator.OwnWeapon(style, lvl + Random.Range(0, 3), 0.4f, RollShopRarity())      // two made for this hero, two that may be anyone's
+                        : ItemGenerator.Generate(style, lvl + Random.Range(0, 3), 0.4f, i < 4 ? ItemSlot.Weapon : ItemSlot.Offhand, RollShopRarity()));
             else if (v.kind == VendorKind.Outfitter)
             {
                 ItemSlot[] slots = { ItemSlot.Helm, ItemSlot.Chest, ItemSlot.Gloves, ItemSlot.Boots, ItemSlot.Amulet, ItemSlot.Ring, ItemSlot.Chest, ItemSlot.Ring };
@@ -161,14 +163,16 @@ public partial class GameBootstrap
         if (!Stats) return;
         if (v.kind == VendorKind.Healer)
         {
-            PlayerHealth.Heal(PlayerHealth.maxHealth);
-            Stats.potions = Stats.maxPotions;
-            Stats.Changed();
-            ui.Say("healer_heal", v.displayName, "There. Good as new. Potions refilled.", new Color(0.6f, 1f, 0.6f));
-            Effects.Ring(player.transform.position, 1.5f, new Color(0.5f, 1f, 0.5f), 0.5f);
-            return;
+            // Healing is free. Potions to carry out are bought (the healer's window).
+            if (PlayerHealth.Current < PlayerHealth.maxHealth - 0.5f)
+            {
+                PlayerHealth.Heal(PlayerHealth.maxHealth);
+                ui.Say("healer_heal", v.displayName, "There. Good as new.", new Color(0.6f, 1f, 0.6f));
+                Effects.Ring(player.transform.position, 1.5f, new Color(0.5f, 1f, 0.5f), 0.5f);
+            }
         }
-        ui.OpenShop(v);
+        // Everyone in the safe zone is talked to the same way: what they do for the hero, and the side job they have (GameUI.Npc.cs).
+        ui.OpenNpc(v);
     }
 
     // ---------------- Loading and moving ----------------
@@ -235,6 +239,7 @@ public partial class GameBootstrap
         SetUpQuests();     // after the fog, so the quest markers can lift it round their spots
         SetUpStory();      // stage 1's story mission (GameBootstrap.Story1.cs)
         SetUpObjectives(); // every other stage's end mission (GameBootstrap.Objectives.cs)
+        SetUpNpcJobs();    // the shopkeepers' side jobs (GameBootstrap.Jobs.cs)
         if (Combat) Combat.ResupplyForStage();   // never sent out with an empty pouch
         ui.BuildHud();
         ApplyStats();
@@ -493,7 +498,7 @@ public partial class GameBootstrap
         string story = StoryObjective();
         if (story != null) goal = story;
         else if (InTown && AdaObjective() != null) goal = AdaObjective();
-        else if (InTown) goal = "Rest, heal and shop. Take the blue portal back to the streets.";
+        else if (InTown) goal = "Rest, heal and shop. A \"!\" over someone's head: they have a job for you. Take the blue portal back to the streets.";
         else if (exitOpen) goal = "The way out is open: the portal is marked on your map (M).";
         else if (guardianSpawned) goal = $"Defeat {stage.guardian}.";
         else if (ObjectiveGoal() != null) goal = ObjectiveGoal();
@@ -532,6 +537,7 @@ public partial class GameBootstrap
         if (!InGame || !Stats || ui.MenuOpen || ui.MapOpen || ui.TutorialOpen) return;   // the map and the tutorial hold the game still: no keys
         UpdatePacks();
         MapTick();
+        JobTick();
 
         if (Input.GetKeyDown(KeyCode.T) && !ui.ShopOpen) UseRiftCaller();
         if (Input.GetKeyDown(KeyCode.B) && !ui.ShopOpen) ui.ToggleWallet();
@@ -586,7 +592,7 @@ public partial class GameBootstrap
             heroIndex = heroIndex, heroName = "Tester", level = s.Level, gold = 2000, difficulty = Difficulty.Current,
             stage = stageIndex, unlockedStage = StageDef.PlayableCount - 1, startInField = true,
         };
-        d.equipped.Add(ItemGenerator.Generate(style, s.Level, 0.5f, ItemSlot.Weapon, Rarity.Rare));
+        d.equipped.Add(ItemGenerator.OwnWeapon(style, s.Level, 0.5f, Rarity.Rare));
         foreach (ItemSlot slot in new[] { ItemSlot.Chest, ItemSlot.Helm, ItemSlot.Boots, ItemSlot.Gloves })
             d.equipped.Add(ItemGenerator.Generate(style, s.Level, 0.5f, slot, Rarity.Magic));
         BeginSession(d);

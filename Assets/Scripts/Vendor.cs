@@ -19,6 +19,8 @@ public class Vendor : MonoBehaviour
     bool walkingHere;
     Collider hitbox;
     TextMesh label;
+    public Interactable Interact { get; private set; }
+    float markHeight;
     static Font font;
 
     void OnEnable() => All.Add(this);
@@ -68,20 +70,24 @@ public class Vendor : MonoBehaviour
         box.center = new Vector3(0f, 1f, 0f);
         box.size = new Vector3(1.2f, 2f, 1.2f);
         v.hitbox = box;
+        // Point at them and they light up; a click anywhere on the figure walks the hero over (see Interactable).
+        v.Interact = root.AddComponent<Interactable>();
+        v.Interact.promptHeight = sculpt ? 4.3f : 3.4f;
+        v.markHeight = sculpt ? 5.05f : 4.1f;
 
-        if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (!font) font = UIKit.font ? UIKit.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");   // the game's own lettering, large enough to read
         GameObject t = new GameObject("Label");
         t.transform.SetParent(root.transform, false);
         t.transform.localPosition = Vector3.up * (sculpt ? 3.4f : 2.5f);
         v.label = t.AddComponent<TextMesh>();
         v.label.font = font;
         t.GetComponent<MeshRenderer>().material = font.material;
-        v.label.text = name + "\n<size=34>" + title + "</size>";
+        v.label.text = name.ToUpper() + "\n<size=36>" + title + "</size>";
         v.label.richText = true;
         v.label.anchor = TextAnchor.MiddleCenter;
         v.label.alignment = TextAlignment.Center;
         v.label.fontSize = 48;
-        v.label.characterSize = 0.04f;
+        v.label.characterSize = 0.05f;
         v.label.color = new Color(1f, 0.85f, 0.5f);
         return v;
     }
@@ -91,11 +97,9 @@ public class Vendor : MonoBehaviour
         if (Camera.main) label.transform.rotation = Camera.main.transform.rotation;
         if (!player || Time.timeScale == 0f) return;
 
-        bool overUI = EventSystem.current && EventSystem.current.IsPointerOverGameObject();
-        if (!overUI && Input.GetMouseButtonDown(0) && Camera.main)
+        if (Input.GetMouseButtonDown(0))
         {
-            Ray ray = RenderScale.MouseRay(Camera.main);
-            walkingHere = hitbox.Raycast(ray, out _, 200f);
+            walkingHere = Interact && Interact.Clicked;
             if (walkingHere)
             {
                 PlayerController pc = player.GetComponent<PlayerController>();
@@ -115,6 +119,13 @@ public class Vendor : MonoBehaviour
                 OnTalk?.Invoke(this);
             }
         }
+    }
+
+    // "!": a side job to offer.  "?": a finished one to collect on.  Nothing: no news.
+    public void SetMark(int state)
+    {
+        if (!Interact) return;
+        Interact.SetMark(state == 1 ? "!" : state == 2 ? "?" : null, state == 2 ? new Color(0.5f, 1f, 0.55f) : new Color(1f, 0.82f, 0.3f), markHeight);
     }
 
     // Prices: what the vendor asks, and what they pay for your items.

@@ -28,12 +28,12 @@ public partial class GameUI
         }
         if (!subRoot)
         {
-            subRoot = UIKit.Panel(canvas, "Subtitles", new Vector2(0.5f, 0f), new Vector2(0f, 318f), new Vector2(1100f, 92f), new Color(0.01f, 0.01f, 0.02f, 0.72f));
+            subRoot = UIKit.Panel(canvas, "Subtitles", new Vector2(0.5f, 0f), new Vector2(0f, 386f), new Vector2(1360f, 108f), new Color(0.01f, 0.01f, 0.02f, 0.78f));
             subRoot.GetComponent<Image>().raycastTarget = false;
             subGroup = subRoot.gameObject.AddComponent<CanvasGroup>();
             subGroup.blocksRaycasts = false;
             subGroup.interactable = false;
-            subText = UIKit.Label(subRoot, "", 30, TextAnchor.MiddleCenter, UIKit.TextMain);
+            subText = UIKit.Label(subRoot, "", 34, TextAnchor.MiddleCenter, UIKit.TextMain);
             subText.supportRichText = true;
             subText.rectTransform.offsetMin = new Vector2(24f, 6f);
             subText.rectTransform.offsetMax = new Vector2(-24f, -6f);
@@ -49,6 +49,10 @@ public partial class GameUI
             subRoot.SetAsLastSibling();
             if (toastText) toastText.transform.parent.SetAsLastSibling();
         }
+        // Over the skill bar in play; right at the bottom of the screen while a window is open, so it never covers what is being read.
+        bool window = InventoryOpen || ShopOpen || WalletOpen || MapOpen || TutorialOpen || (MenuOpen && game.InGame);
+        float wantY = window ? 64f : 386f;
+        if (Mathf.Abs(subRoot.anchoredPosition.y - wantY) > 0.5f) subRoot.anchoredPosition = new Vector2(0f, wantY);
         subGroup.alpha = Voice.Alpha;
     }
 }

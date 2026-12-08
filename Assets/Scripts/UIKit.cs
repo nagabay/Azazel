@@ -34,6 +34,8 @@ public static class UIKit
 
     // ---------------- Fonts ----------------
     public static Font font, TitleFont, MetaFont;
+    // Nothing on screen is lettered smaller than this (on the 1920 x 1080 canvas): small print could not be read on a laptop.
+    public const int MinFont = 20;
     static Font Comic;   // set when the comic face is installed: lettering then gets its ink outline and drop shadow
 
     // Comic lettering: a black ink outline and a hard shadow down and to the right, like a caption in a comic panel.
@@ -205,7 +207,8 @@ public static class UIKit
         Text t = go.GetComponent<Text>();
         t.font = font;
         t.text = text;
-        if (Comic) size = Mathf.Max(11, Mathf.RoundToInt(size * 0.88f));   // the comic face is wider than the old one
+        if (Comic) size = Mathf.RoundToInt(size * 0.88f);   // the comic face is wider than the old one
+        size = Mathf.Max(MinFont, size);
         t.fontSize = size;
         t.alignment = align;
         t.color = color ?? TextMain;
@@ -246,7 +249,8 @@ public static class UIKit
     // A small cut-corner chip: "WONDER GAMES", "LV 12", "NORMAL"...
     public static RectTransform Chip(Transform parent, string text, Vector2 anchor, Vector2 pos, float width, Color accent, bool diamond = false, int fontSize = 15)
     {
-        RectTransform rt = Panel(parent, "Chip", anchor, pos, new Vector2(width, 34f), new Color(accent.r * 0.12f, accent.g * 0.12f, accent.b * 0.12f, 0.9f));
+        width = Mathf.Max(width, 44f + text.Length * MinFont * 0.62f + (diamond ? 26f : 0f));   // wide enough for its lettering
+        RectTransform rt = Panel(parent, "Chip", anchor, pos, new Vector2(width, 38f), new Color(accent.r * 0.12f, accent.g * 0.12f, accent.b * 0.12f, 0.9f));
         rt.GetComponent<Image>().raycastTarget = false;
         AddOutline(rt, new Color(accent.r, accent.g, accent.b, 0.55f));
         Text t = Label(rt, text, fontSize, TextAnchor.MiddleCenter, accent);

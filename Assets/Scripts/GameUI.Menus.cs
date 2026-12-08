@@ -146,6 +146,15 @@ public partial class GameUI
     // ---------------- Hero select ----------------
 
     static readonly string[] RatingNames = { "Health", "Damage", "Range", "Control", "Difficulty" };
+    // What each rating on the hero-select screen means (shown when the mouse is over it).
+    static readonly string[] RatingAbout =
+    {
+        "How much punishment the hero takes before going down. High: you can stand in the middle of a fight. Low: stay out of reach.",
+        "How hard the hero hits. High: enemies drop fast. Low: fights take longer, so position and skills matter more.",
+        "How far the hero's attacks reach. High: you kill from across the street. Low: you have to walk up to every enemy.",
+        "How well the hero stops enemies from acting: stuns, knockbacks, slows, blinding smoke, and charming enemies so they fight for you. High control wins fights by taking enemies out of them, not by raw damage.",
+        "How much skill the hero asks of you. Low: forgiving, good for a first game. High: fragile or tricky, strong once you know the skills.",
+    };
 
     void ShowHeroSelect()
     {
@@ -176,13 +185,13 @@ public partial class GameUI
                 bool on = i == selectedHero;
                 Vector2 feet = show.FeetOnPicture(i);
                 Vector2 pos = new Vector2((feet.x - 0.5f) * picRt.sizeDelta.x, (feet.y - 0.5f) * picRt.sizeDelta.y + 130f - 62f);
-                RectTransform plate = UIKit.Panel(root, "Plate " + hd.name, new Vector2(0.5f, 0.5f), pos, new Vector2(300f, 64f),
+                RectTransform plate = UIKit.Panel(root, "Plate " + hd.name, new Vector2(0.5f, 0.5f), pos, new Vector2(320f, 76f),
                     on ? new Color(hd.accent.r * 0.3f, hd.accent.g * 0.3f, hd.accent.b * 0.3f, 0.95f) : new Color(0.04f, 0.045f, 0.065f, 0.82f));
                 UIKit.AddOutline(plate, on ? hd.accent : UIKit.BorderDim);
                 int idx = i;
                 plate.gameObject.AddComponent<Button>().onClick.AddListener(() => pick.onPick(idx));
-                UIKit.TitleAt(plate, hd.name, new Vector2(0.5f, 0.5f), new Vector2(0f, 9f), new Vector2(290f, 34f), on ? 28 : 24, TextAnchor.MiddleCenter, on ? Color.white : UIKit.TextMain);
-                UIKit.MetaAt(plate, hd.classTag, new Vector2(0.5f, 0.5f), new Vector2(0f, -18f), new Vector2(290f, 20f), 12, TextAnchor.MiddleCenter, on ? hd.accent : UIKit.TextMuted);
+                UIKit.TitleAt(plate, hd.name, new Vector2(0.5f, 0.5f), new Vector2(0f, 14f), new Vector2(310f, 34f), on ? 28 : 24, TextAnchor.MiddleCenter, on ? Color.white : UIKit.TextMain);
+                UIKit.MetaAt(plate, hd.classTag, new Vector2(0.5f, 0.5f), new Vector2(0f, -19f), new Vector2(310f, 24f), 20, TextAnchor.MiddleCenter, on ? hd.accent : UIKit.TextMuted);
             }
         }
 
@@ -195,36 +204,54 @@ public partial class GameUI
         lore.lineSpacing = 1.1f;
 
         Sprite statFill = UIKit.Gradient(h.accent, Color.white);
+        Text detailTitle = null, detailBody = null;     // the box on the right: an ability, or the rating under the mouse
+        SkillDef[] skills = SkillBook.For(h.style);
+        selectedAbility = Mathf.Clamp(selectedAbility, 0, skills.Length - 1);
+        void Detail(int rating)
+        {
+            if (!detailTitle || !detailBody) return;
+            detailTitle.text = rating >= 0 ? RatingNames[rating].ToUpper() : skills[selectedAbility].name.ToUpper();
+            detailBody.text = rating >= 0 ? RatingAbout[rating] : skills[selectedAbility].description;
+        }
         for (int r = 0; r < RatingNames.Length; r++)
         {
+            int ri = r;
             float v = h.ratings != null && r < h.ratings.Length ? h.ratings[r] : 0.5f;
             float ry = -40f - r * 44f;
+            // Point at a rating to read what it means.
+            RectTransform hit = UIKit.Panel(info, "Rating " + RatingNames[r], new Vector2(0f, 1f), new Vector2(640f, ry - 8f), new Vector2(310f, 42f), new Color(0f, 0f, 0f, 0.01f));
+            hit.GetComponent<Image>().sprite = null;
+            HoverCall hc = hit.gameObject.AddComponent<HoverCall>();
+            hc.enter = () => Detail(ri);
+            hc.exit = () => Detail(-1);
             UIKit.TextAt(info, RatingNames[r], new Vector2(0f, 1f), new Vector2(640f, ry), new Vector2(300f, 24f), 16, TextAnchor.MiddleLeft, UIKit.TextMain);
             UIKit.MetaAt(info, Mathf.RoundToInt(v * 100f).ToString(), new Vector2(0f, 1f), new Vector2(640f, ry), new Vector2(300f, 24f), 13, TextAnchor.MiddleRight, h.accent);
             UIKit.Bar(info, new Vector2(0f, 1f), new Vector2(640f, ry - 19f), new Vector2(290f, 10f), v, statFill);
         }
+        UIKit.MetaAt(info, "POINT AT A RATING OR CLICK A SKILL TO READ WHAT IT DOES", new Vector2(0f, 1f), new Vector2(1180f, -22f), new Vector2(700f, 24f), 14, TextAnchor.MiddleLeft, UIKit.TextMuted);
 
-        SkillDef[] skills = SkillBook.For(h.style);
-        selectedAbility = Mathf.Clamp(selectedAbility, 0, skills.Length - 1);
+        // The hero's skills: a box per key (its name and what it does show beside them when it is picked).
         for (int k = 0; k < skills.Length; k++)
         {
             int ki = k;
             bool on = k == selectedAbility;
-            RectTransform box = UIKit.Panel(info, skills[k].name, new Vector2(0f, 1f), new Vector2(880f + k * 84f, -60f), new Vector2(78f, 84f),
+            RectTransform box = UIKit.Panel(info, skills[k].name, new Vector2(0f, 1f), new Vector2(880f + k * 84f, -78f), new Vector2(78f, 60f),
                 on ? new Color(0.137f, 0.118f, 0.176f, 0.95f) : new Color(0.063f, 0.078f, 0.114f, 0.95f));
             UIKit.AddOutline(box, on ? h.accent : UIKit.BorderSteel);
             box.gameObject.AddComponent<Button>().onClick.AddListener(() => { selectedAbility = ki; ShowHeroSelect(); });
-            UIKit.MetaAt(box, skills[k].key, new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(72f, 22f), 12, TextAnchor.MiddleCenter, h.accent);
-            UIKit.TextAt(box, skills[k].name, new Vector2(0.5f, 0f), new Vector2(0f, 26f), new Vector2(76f, 44f), 12, TextAnchor.MiddleCenter, Color.white);
+            Text keyText = UIKit.Label(box, skills[k].key, 20, TextAnchor.MiddleCenter, on ? Color.white : h.accent);
+            keyText.font = UIKit.MetaFont;
+            keyText.rectTransform.offsetMin = keyText.rectTransform.offsetMax = Vector2.zero;
         }
-        UIKit.TextAt(info, skills[selectedAbility].name.ToUpper(), new Vector2(0f, 1f), new Vector2(1048f, -132f), new Vector2(440f, 26f), 16, TextAnchor.MiddleLeft, h.accent);
-        UIKit.TextAt(info, skills[selectedAbility].description, new Vector2(0f, 1f), new Vector2(1048f, -190f), new Vector2(440f, 80f), 16, TextAnchor.UpperLeft, new Color(0.8f, 0.84f, 0.88f));
+        detailTitle = UIKit.TextAt(info, "", new Vector2(0f, 1f), new Vector2(1160f, -132f), new Vector2(660f, 28f), 22, TextAnchor.MiddleLeft, h.accent);
+        detailBody = UIKit.TextAt(info, "", new Vector2(0f, 1f), new Vector2(1160f, -206f), new Vector2(660f, 110f), 20, TextAnchor.UpperLeft, new Color(0.8f, 0.84f, 0.88f));
+        Detail(-1);
 
         UIKit.PolyButton(info, "CHOOSE HERO", "ENTER", new Vector2(1f, 0.5f), new Vector2(-180f, 28f), new Vector2(300f, 72f), true, true, () => ShowNameHero(selectedHero), 28);
         UIKit.PolyButton(info, "BACK", "ESC", new Vector2(1f, 0.5f), new Vector2(-180f, -60f), new Vector2(300f, 52f), false, true, ShowMainMenu, 20);
         if (game.InGame)
             UIKit.TextAt(root, "Starting a new game ends the current one. Save first if you want to keep it.", new Vector2(0.5f, 0f), new Vector2(0f, 300f), new Vector2(1200f, 30f), 17, TextAnchor.MiddleCenter, UIKit.TextMuted);
-        UIKit.MetaAt(root, "CLICK A HERO TO SEE HIM  ·  DOUBLE-CLICK OR ENTER TO CHOOSE  ·  LEFT / RIGHT ARROWS TO BROWSE", new Vector2(0.5f, 1f), new Vector2(0f, -185f), new Vector2(1400f, 26f), 14, TextAnchor.MiddleCenter, UIKit.TextMuted);
+        UIKit.MetaAt(root, "CLICK A HERO TO SEE HIM  ·  DOUBLE-CLICK OR ENTER TO CHOOSE  ·  LEFT / RIGHT ARROWS TO BROWSE", new Vector2(0.5f, 1f), new Vector2(0f, -185f), new Vector2(1700f, 26f), 14, TextAnchor.MiddleCenter, UIKit.TextMuted);
 
         root.gameObject.AddComponent<KeyAction>().Init(KeyCode.Return, () => ShowNameHero(selectedHero));
         root.gameObject.AddComponent<KeyAction>().Init(KeyCode.RightArrow, () => { selectedHero = (selectedHero + 1) % HeroDef.All.Length; selectedAbility = 0; ShowHeroSelect(); });
@@ -318,4 +345,12 @@ public class KeyAction : MonoBehaviour
     System.Action action;
     public void Init(KeyCode k, System.Action a) { key = k; action = a; }
     void Update() { if (action != null && (Input.GetKeyDown(key) || (key == KeyCode.Return && Input.GetKeyDown(KeyCode.KeypadEnter)))) action(); }
+}
+
+// Calls back when the mouse comes over a piece of the screen and when it leaves (ratings on the hero-select screen).
+public class HoverCall : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+{
+    public System.Action enter, exit;
+    public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) => enter?.Invoke();
+    public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e) => exit?.Invoke();
 }

@@ -18,7 +18,7 @@ public partial class GameUI
     bool shopSelectedFromBag;
     static int testHero;
 
-    public bool ShopOpen => shopRoot != null;
+    public bool ShopOpen => shopRoot != null || npcRoot != null;      // the shop, or the talk window that leads to it
 
     // ---------------- HUD ----------------
 
@@ -42,11 +42,14 @@ public partial class GameUI
         bossBar.gameObject.SetActive(false);
 
         // The Rift Caller, left of the potion.
-        RectTransform rift = UIKit.Framed(root, "Rift Caller", new Vector2(0.5f, 0f), new Vector2(-448f, 105f), new Vector2(90f, 118f),
+        RectTransform rift = UIKit.Framed(root, "Rift Caller", new Vector2(0.5f, 0f), new Vector2(-461f, 105f), new Vector2(82f, 116f),
             new Color(0.25f, 0.45f, 0.7f), new Color(0.04f, 0.07f, 0.12f));
         rift.GetComponent<Image>().raycastTarget = false;
         UIKit.TextAt(rift, "T", new Vector2(0f, 1f), new Vector2(22f, -16f), new Vector2(40f, 26f), 18, TextAnchor.MiddleLeft, Item.RarityColor(Rarity.Rare));
-        UIKit.Label(rift, "RIFT\nCALLER", 17, TextAnchor.LowerCenter, UIKit.Bone);
+        Text riftName = UIKit.Label(rift, "RIFT\nCALLER", 17, TextAnchor.LowerCenter, UIKit.Bone);
+        riftName.rectTransform.offsetMin = new Vector2(1f, 8f);
+        riftName.rectTransform.offsetMax = new Vector2(-1f, -4f);
+        riftName.fontSize = 17;
         UIKit.Picture(rift, null, new Vector2(0.5f, 0.5f), new Vector2(0f, 14f), new Vector2(34f, 34f)).color = new Color(0.45f, 0.75f, 1f);
 
         meterText = GameBootstrap.TestMode
@@ -110,6 +113,7 @@ public partial class GameUI
 
     public void OpenShop(Vendor v)
     {
+        CloseNpc();
         shopVendor = v;
         shopSelected = null;
         BuildShop();
@@ -120,6 +124,7 @@ public partial class GameUI
         if (shopRoot) Destroy(shopRoot);
         shopRoot = null;
         shopVendor = null;
+        CloseNpc();
     }
 
     void BuildShop()
@@ -184,7 +189,8 @@ public partial class GameUI
         UIKit.TextAt(tip, it.name, new Vector2(0f, 1f), new Vector2(420f, -30f), new Vector2(800f, 40f), 30, TextAnchor.MiddleLeft, Item.RarityColor(it.rarity));
         UIKit.TextAt(tip, $"{it.rarity} {Item.SlotName(it.slot)}   ·   Item Power {it.itemPower}", new Vector2(0f, 1f), new Vector2(420f, -64f), new Vector2(800f, 28f), 20, TextAnchor.MiddleLeft, UIKit.Dim);
         var lines = new List<string> { it.BaseLabel };
-        if (WeaponTraits.Note(it) != null) lines.Add(WeaponTraits.Note(it));
+        if (it.FitNote(s.hero) != null) lines.Add(it.FitNote(s.hero));
+        else if (WeaponTraits.Note(it) != null) lines.Add(WeaponTraits.Note(it));
         foreach (Affix a in it.affixes) lines.Add(Item.StatLabel(a.stat, a.value));
         if (LegendaryPowers.Label(it) != null) lines.Add(LegendaryPowers.Label(it));
         UIKit.TextAt(tip, string.Join("\n", lines), new Vector2(0f, 1f), new Vector2(420f, -140f), new Vector2(800f, 110f), 20, TextAnchor.UpperLeft, UIKit.Bone);

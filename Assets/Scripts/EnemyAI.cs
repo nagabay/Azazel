@@ -8,8 +8,8 @@ using Random = UnityEngine.Random;
 public class EnemyAI : MonoBehaviour
 {
     public static readonly List<EnemyAI> All = new List<EnemyAI>();
-    // The ones out hunting (not those still waiting inside a building).
-    public static int ActiveCount { get { int n = 0; foreach (EnemyAI e in All) if (e && !e.dormant) n++; return n; } }
+    // The ones out and about: hunting the hero, or wandering from the cracks (not those posted in a pack or inside a building).
+    public static int ActiveCount { get { int n = 0; foreach (EnemyAI e in All) if (e && (!e.dormant || e.roams)) n++; return n; } }
     public static event Action OnAnyDeath;
     public static event Action<Vector3> OnDiedAt;
 
@@ -44,6 +44,20 @@ public class EnemyAI : MonoBehaviour
         cc = GetComponent<CharacterController>();
         health = GetComponent<Health>();
         health.OnDeath += Die;
+        health.OnChanged += OnHealthChanged;
+        lastLife = health.Current;
+    }
+
+    // Any hurt wakes it (and it calls the others near it), wherever the hurt came from.
+    float lastLife = -1f;
+    bool diedUnaware;
+    void OnHealthChanged(float now, float max)
+    {
+        bool hurt = now < lastLife - 0.01f;
+        lastLife = now;
+        if (!hurt || !dormant) return;
+        if (now <= 0f) { diedUnaware = true; return; }     // cut down before it knew: nobody was warned by it
+        Alert(true);
     }
 
     void OnEnable() { All.Add(this); aggroAt = Time.time + Random.Range(0.3f, 0.9f); }
@@ -114,8 +128,244 @@ public class EnemyAI : MonoBehaviour
     float aggroAt;             // notices the hero from here on (a newcomer takes a moment to get its bearings)
     bool fled;                 // has already broken off once when badly hurt
     float fleeUntil;
-    public bool dormant;       // waiting inside a building until the hero comes in (see Building.cs)
-    public float wakeRadius = 4.5f;
+
+    // ---------------- Awareness ----------------
+    // The possessed do not know where the hero is. Until one of them notices him it is busy with its own thing: standing about,
+    // ambling round its patch, crouched over something with the rest of its pack, or walking a beat. It notices him by sight
+    // (in front of it, within wakeRadius, nothing in the way: slower the further off he is and much slower when he sneaks) or
+    // because he is right beside it. A "?" over its head: it thinks it saw something. A "!": it has, and it calls the others
+    // near it. Gunfire and fighting are heard further off and bring them over to look. A hero who gets away and stays out of
+    // sight is lost again: they search where they last saw him, then go back to their own business.
+    // An unaware one can be crept up on from behind and hit hard (PlayerCombat: sneak attack).
+    public bool dormant;       // unaware of the hero (set for packs, people posted somewhere, lurkers inside buildings; see Building.cs)
+    public float wakeRadius = 4.5f;      // how far it sees. 0: sees nothing at all (a set piece that is woken by the story)
+    public bool roams;         // came out of a crack and wanders: counts against the spawner's cap even while unaware
+    public enum OwnThing { Stand, Loiter, Huddle, Patrol }
+    public OwnThing ownThing = OwnThing.Stand;
+    public float roamRadius = 5f;
+    public bool neverForgets;  // once it has seen the hero it never gives up (quest set pieces)
+    public bool Unaware => dormant;
+    public bool CanBeSurprised => dormant && wakeRadius > 0f && wakeRadius < 90f && !boss;
+    public float Notice => notice;
+    public static int Alerts;            // for the development check
+
+    Vector3 home, wanderTo, investigateAt, lastKnown;
+    bool hasHome, wandering, investigating, looked;
+    float notice, alertAt = -1f, idleUntil, wanderUntil, investigateUntil, lookUntil = -1f, lookDir = 1f;
+    float lastSensed, nextSense;
+    static float lastRoar;
+
+    public void SetHome(Vector3 p) { home = p; hasHome = true; }
+
+    // It has noticed the hero: from here on it hunts him. shout: the others near it hear and follow a moment later.
+    public void Alert(bool shout = true)
+    {
+        if (!dormant || IsDead) return;
+        dormant = false;
+        notice = 0f;
+        looked = investigating = wandering = false;
+        alertAt = -1f;
+        aggroAt = Time.time + 0.15f;
+        lastSensed = Time.time;
+        Alerts++;
+        DamageText.SpawnText(transform.position + Vector3.up * 2f, "!", new Color(1f, 0.3f, 0.2f), 0.06f);
+        if (Time.time - lastRoar > 0.6f) { lastRoar = Time.time; SoundFX.Play(SoundFX.Roar, transform.position, 0.35f); }
+        if (ownThing == OwnThing.Huddle)
+        {
+            CharacterAnimator ca = GetComponent<CharacterAnimator>();
+            if (ca) ca.SetIdle(AnimLibrary.First("Zombie_Idle_Loop", "Idle_Loop"));
+        }
+        if (!shout) return;
+        foreach (EnemyAI e in All)
+        {
+            if (e == this || !e || e.IsDead || !e.dormant || e.wakeRadius <= 0f) continue;
+            Vector3 d = e.transform.position - transform.position;
+            d.y = 0f;
+            if (d.sqrMagnitude > 9f * 9f) continue;
+            float when = Time.time + Random.Range(0.25f, 0.8f);
+            e.alertAt = e.alertAt > 0f ? Mathf.Min(e.alertAt, when) : when;
+        }
+    }
+
+    // A noise somewhere (a shot, a fight): the unaware ones in earshot come to look; the ones right beside it know at once.
+    public static void Noise(Vector3 at, float radius)
+    {
+        foreach (EnemyAI e in All)
+        {
+            if (!e || e.IsDead || !e.dormant || e.wakeRadius <= 0f || e.wakeRadius >= 90f) continue;
+            Vector3 d = e.transform.position - at;
+            d.y = 0f;
+            float m = d.magnitude;
+            if (m > radius) continue;
+            if (m < radius * 0.3f) { float when = Time.time + Random.Range(0.1f, 0.4f); e.alertAt = e.alertAt > 0f ? Mathf.Min(e.alertAt, when) : when; }
+            else e.Hear(at);
+        }
+    }
+
+    void Hear(Vector3 at)
+    {
+        if (!dormant || boss) return;
+        investigating = true;
+        investigateAt = at;
+        investigateUntil = Time.time + 10f;
+        lookUntil = -1f;
+        wandering = false;
+        if (!looked)
+        {
+            looked = true;
+            DamageText.SpawnText(transform.position + Vector3.up * 2f, "?", new Color(1f, 0.9f, 0.5f), 0.05f);
+        }
+    }
+
+    // Lost him: it goes to where it last saw him, looks round, and then that is its patch.
+    void LoseHero()
+    {
+        dormant = true;
+        DropSlot();
+        windupEnd = -1f;
+        notice = 0f;
+        looked = true;
+        wandering = false;
+        investigating = true;
+        investigateAt = lastKnown;
+        investigateUntil = Time.time + 12f;
+        lookUntil = -1f;
+        hasHome = false;
+        if (ownThing == OwnThing.Stand || ownThing == OwnThing.Huddle) ownThing = OwnThing.Loiter;
+        roamRadius = Mathf.Max(roamRadius, 7f);
+        wakeRadius = Mathf.Clamp(wakeRadius, 11f, 16f);
+        DamageText.SpawnText(transform.position + Vector3.up * 2f, "?", new Color(1f, 0.9f, 0.5f), 0.05f);
+    }
+
+    // Unaware: looks out for the hero, and otherwise gets on with its own thing. True when it has just noticed him.
+    bool UpdateUnaware()
+    {
+        Vector3 dd = target.position - transform.position;
+        dd.y = 0f;
+        float d = dd.magnitude;
+        if (alertAt > 0f && Time.time >= alertAt) { Alert(false); return true; }
+        if (IsStunned || IsBusy || IsBlind) { Settle(); return false; }
+
+        bool perceived = false;
+        float rate = 0f;
+        if (wakeRadius > 0f)
+        {
+            // Set pieces keep their old rule: inside the radius, it wakes (a boss at its post, a lurker when the hero walks in).
+            if (wakeRadius >= 90f || (boss && d <= wakeRadius)) { Alert(true); return true; }
+            bool sneaking = PlayerController.Sneaking;
+            float see = wakeRadius * (investigating ? 1.25f : 1f);
+            float near = Mathf.Min(see, sneaking ? 1.3f : 3f);
+            if (d <= near) { perceived = true; rate = 5f; }
+            else if (d <= see)
+            {
+                float half = investigating || looked ? 100f : 62f;      // it sees in front of it, wider once something has caught its eye
+                if (Vector3.Angle(transform.forward, dd) <= half && (StageGrid.Active == null || StageGrid.Active.LineClear(transform.position, target.position)))
+                {
+                    perceived = true;
+                    rate = 1f / (Mathf.Lerp(0.3f, 1.5f, Mathf.InverseLerp(near, see, d)) * (sneaking ? 2.2f : 1f));
+                }
+            }
+        }
+        if (perceived)
+        {
+            notice += rate * Time.deltaTime;
+            if (!looked && notice > 0.25f)
+            {
+                looked = true;
+                DamageText.SpawnText(transform.position + Vector3.up * 2f, "?", new Color(1f, 0.9f, 0.5f), 0.05f);
+            }
+            if (notice >= 1f) { Alert(true); return true; }
+            // Something is there: it stops and turns to look.
+            if (d > 0.05f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dd), 160f * Time.deltaTime);
+            Settle();
+            return false;
+        }
+        notice = Mathf.Max(0f, notice - 0.35f * Time.deltaTime);
+        if (notice <= 0f && !investigating) looked = false;
+        DoOwnThing();
+        return false;
+    }
+
+    void DoOwnThing()
+    {
+        if (!hasHome) SetHome(transform.position);
+        Vector3 me = transform.position;
+        Vector3 move = Vector3.zero, face = Vector3.zero;
+        float amble = Mathf.Clamp(speed * 0.5f, 0.9f, 1.5f);
+
+        if (investigating)
+        {
+            Vector3 to = investigateAt - me;
+            to.y = 0f;
+            if (to.magnitude > 1.6f && Time.time < investigateUntil)
+            {
+                move = Steer(investigateAt, to.normalized, false) * Mathf.Min(speed, 2.6f) * 0.75f;
+                face = move;
+            }
+            else
+            {
+                // There: a look round, one way then the other, and back to its own business here.
+                if (lookUntil < 0f) { lookUntil = Time.time + 2.6f; lookDir = Random.value < 0.5f ? -1f : 1f; }
+                transform.Rotate(0f, 75f * lookDir * (Time.time > lookUntil - 1.3f ? -1f : 1f) * Time.deltaTime, 0f);
+                if (Time.time >= lookUntil) { investigating = false; lookUntil = -1f; looked = false; SetHome(me); idleUntil = Time.time + Random.Range(0.5f, 2f); }
+            }
+        }
+        else if (ownThing == OwnThing.Huddle)
+        {
+            Vector3 to = home - me;      // crouched round something, backs to the street
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.04f) face = to;
+        }
+        else if (ownThing == OwnThing.Loiter || ownThing == OwnThing.Patrol)
+        {
+            if (!wandering)
+            {
+                if (Time.time >= idleUntil)
+                {
+                    // Somewhere new to amble to: near home, in a straight clear line from here.
+                    for (int t = 0; t < 6 && !wandering; t++)
+                    {
+                        Vector2 r = Random.insideUnitCircle * roamRadius;
+                        Vector3 p = home + new Vector3(r.x, 0f, r.y);
+                        if ((p - me).sqrMagnitude < 2.5f) continue;
+                        StageGrid g = StageGrid.Active;
+                        if (g != null && (!g.Nav(p) || !g.LineClear(me, p))) continue;
+                        wanderTo = p;
+                        wandering = true;
+                        wanderUntil = Time.time + (p - me).magnitude / amble + 1.5f;
+                    }
+                    if (!wandering) idleUntil = Time.time + 1f;
+                }
+            }
+            else
+            {
+                Vector3 to = wanderTo - me;
+                to.y = 0f;
+                if (to.magnitude < 0.7f || Time.time > wanderUntil)
+                {
+                    wandering = false;
+                    idleUntil = Time.time + (ownThing == OwnThing.Patrol ? Random.Range(0.6f, 2.5f) : Random.Range(2f, 6f));
+                }
+                else { move = to.normalized * amble; face = move; }
+            }
+        }
+
+        if (face.sqrMagnitude > 0.0001f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face), 220f * Time.deltaTime);
+        // Keep off each other's toes while ambling.
+        if (move.sqrMagnitude > 0.001f)
+            foreach (EnemyAI other in All)
+            {
+                if (other == this || !other) continue;
+                Vector3 away = me - other.transform.position;
+                away.y = 0f;
+                float m = away.magnitude;
+                if (m < separation && m > 0.001f) move += away / m * (separation - m) * 3f;
+            }
+        knockback = Vector3.Lerp(knockback, Vector3.zero, 8f * Time.deltaTime);
+        verticalVelocity = cc.isGrounded ? -1f : verticalVelocity + Physics.gravity.y * Time.deltaTime;
+        walk = Vector3.MoveTowards(walk, move, 6f * Time.deltaTime);
+        cc.Move((walk + knockback + Vector3.up * verticalVelocity) * Time.deltaTime);
+    }
 
     float Windup => kind == EnemyKind.Brute ? 0.55f : kind == EnemyKind.Runner ? 0.22f : elite ? 0.42f : 0.36f;
 
@@ -174,15 +424,20 @@ public class EnemyAI : MonoBehaviour
         if ((target.position - transform.position).sqrMagnitude > 70f * 70f) { DropSlot(); return; }   // hero is in town: wait
         bool charmed = IsCharmed;
         if (charmMarker && charmMarker.activeSelf != charmed) charmMarker.SetActive(charmed);
-        if (dormant)
+        if (dormant && !charmed)
         {
-            Vector3 dd = target.position - transform.position;
-            dd.y = 0f;
-            if (dd.magnitude > wakeRadius && health.Current >= health.maxHealth * 0.999f) { Settle(); return; }
-            dormant = false;
-            aggroAt = Time.time;
-            DamageText.SpawnText(transform.position + Vector3.up * 2f, "!", new Color(1f, 0.3f, 0.2f), 0.06f);
-            SoundFX.Play(SoundFX.Roar, transform.position, 0.35f);
+            if (!UpdateUnaware()) return;      // it has not noticed him: it went on with its own thing
+        }
+        else if (!charmed && Time.time >= nextSense)
+        {
+            // Hunting: does it still know where he is? Out of sight and far off for long enough, and it loses him.
+            nextSense = Time.time + 0.25f;
+            Vector3 dh = target.position - transform.position;
+            dh.y = 0f;
+            float far = dh.magnitude;
+            bool sees = far < 7f || (far < 30f && (StageGrid.Active == null || StageGrid.Active.LineClear(transform.position, target.position)));
+            if (sees || lastSensed <= 0f) { lastSensed = Time.time; lastKnown = target.position; }
+            else if (!boss && !neverForgets && windupEnd < 0f && far > 12f && Time.time - lastSensed > 7f) { LoseHero(); return; }
         }
         if (IsStunned || IsBusy || IsBlind || charmed) { windupEnd = -1f; DropSlot(); }
         if (IsStunned || IsBusy || IsBlind) { Settle(); return; }
@@ -348,6 +603,15 @@ public class EnemyAI : MonoBehaviour
                 }
         SoundFX.Play(SoundFX.Die, transform.position, 0.5f);
         if (charmMarker) charmMarker.SetActive(false);
+        // Cut down before it knew he was there: the ones close by heard something and come to look, but they do not know.
+        if (diedUnaware)
+            foreach (EnemyAI e in All)
+            {
+                if (!e || e == this || e.IsDead || !e.dormant || e.wakeRadius <= 0f || e.wakeRadius >= 90f) continue;
+                Vector3 d = e.transform.position - transform.position;
+                d.y = 0f;
+                if (d.sqrMagnitude < 7f * 7f) e.Hear(transform.position);
+            }
         OnAnyDeath?.Invoke();
         OnDiedAt?.Invoke(transform.position);
         // The thing inside lets go: a burst of dark smoke and cinders as the body drops.

@@ -154,7 +154,7 @@ public partial class GameUI
             while (t < 0.6f) { t += Time.unscaledDeltaTime; group.alpha = t / 0.6f; yield return null; }
             group.alpha = 1f;
             float shown = 0f;
-            while (shown < Mathf.Max(6f, length + 1.2f))
+            while (shown < Mathf.Max(6f, length + 3.4f))
             {
                 shown += Time.unscaledDeltaTime;
                 if (Input.GetKeyDown(KeyCode.Escape) || SkipStory) { skipped = true; break; }

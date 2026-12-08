@@ -159,6 +159,13 @@ public partial class PlayerCombat : MonoBehaviour
         // so a stun from the Brute's finisher, a flashbang or a shock is the setup and the next hits are the payoff.
         bool cashIn = e.IsStunned;
         if (cashIn) dmg *= 1.5f;
+        // Sneak attack: a possessed that has not noticed the hero takes three times the blow. Creep up behind it (Ctrl) and open with your hardest hit.
+        if (e.CanBeSurprised)
+        {
+            dmg *= SneakAttack;
+            SneakAttacks++;
+            DamageText.SpawnText(e.transform.position + Vector3.up * 2.5f, "SNEAK ATTACK!", new Color(0.65f, 1f, 0.75f), 0.05f);
+        }
         if (knock != Vector3.zero) e.Knockback(knock);
         e.GetComponent<Health>().TakeDamage(dmg, crit);
         SoundFX.Play(SoundFX.Hit, e.transform.position, crit ? 0.8f : 0.45f);
@@ -201,6 +208,25 @@ public partial class PlayerCombat : MonoBehaviour
     }
 
     public bool peaceful;   // in town: no attacks, weapons put away
+    public const float SneakAttack = 3f;
+    public static int SneakAttacks;      // for the development check
+
+    // How far off the hero's attacks are heard (EnemyAI.Noise): guns carry across a block, a silenced pair hardly at all.
+    float NoiseRadius
+    {
+        get
+        {
+            Item w = Stats ? Stats.equipped[(int)ItemSlot.Weapon] : null;
+            bool silenced = w != null && w.name.ToLower().Contains("silenced");
+            switch (style)
+            {
+                case CombatStyle.Ranged: return 20f;
+                case CombatStyle.Manipulator: return silenced ? 4f : 16f;
+                case CombatStyle.Summoner: return 9f;
+                default: return 7f;
+            }
+        }
+    }
 
     // ---- The grenade: aimed while right mouse is held, thrown when it is let go (see PlayerController) ----
     public const float GrenadeRange = 12f, GrenadeRadius = 3.5f, GrenadeFuse = 0.6f;
@@ -247,6 +273,7 @@ public partial class PlayerCombat : MonoBehaviour
         }
         skillScale = 1f;
         if (!used) return false;
+        EnemyAI.Noise(transform.position, NoiseRadius);
 
         readyAt[i] = Time.time + CooldownOf(i) + blowRecovery;
         if (i >= 4) return true;      // the combos move the body and play their own sounds, blow by blow

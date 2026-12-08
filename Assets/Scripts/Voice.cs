@@ -28,14 +28,20 @@ public class Voice : MonoBehaviour
         public float length;
     }
 
-    const float ReadingSpeed = 15f;     // characters per second, for lines with no recording
+    const float ReadingSpeed = 11f;     // characters per second, for lines with no recording
     const float FadeIn = 0.1f, FadeOut = 0.08f;
+    // Subtitles are for reading, and reading takes longer than listening: phrases are long (a whole sentence where it fits,
+    // two lines on screen), every phrase stays up until the next one starts, and the last one stays a moment after the voice ends.
+    const int PhraseChars = 92;         // the longest phrase shown at once
+    const float ComfortSpeed = 13f;     // characters per second a reader is given, at least
+    const float MaxLinger = 3.2f;       // the longest a line stays on screen after its voice has ended
 
     static Voice instance;
     AudioSource source;
     readonly Queue<Line> queue = new Queue<Line>();
     Line current;
     float silentClock;
+    float lingerUntil = -1f;   // the voice has ended; its last phrase stays up until then
 
     // What the subtitle shows right now.
     public static bool Active { get; private set; }
@@ -74,7 +80,7 @@ public class Voice : MonoBehaviour
     {
         if (string.IsNullOrEmpty(text) && string.IsNullOrEmpty(cueSheet)) return 0f;
         var line = new Line { speaker = speaker, clip = clip };
-        line.length = clip ? clip.length : Mathf.Max(1.6f, (text ?? "").Length / ReadingSpeed);
+        line.length = clip ? clip.length : Mathf.Max(2.4f, (text ?? "").Length / ReadingSpeed);
         line.cues = string.IsNullOrEmpty(cueSheet) ? AutoCues(text, line.length) : ParseCues(cueSheet, line.length);
         if (line.cues.Count == 0) line.cues = AutoCues(text, line.length);
         Get().queue.Enqueue(line);
@@ -107,6 +113,7 @@ public class Voice : MonoBehaviour
             if (queue.Count == 0) { if (Active) Clear(); return; }
             current = queue.Dequeue();
             silentClock = 0f;
+            lingerUntil = -1f;
             if (current.clip)
             {
                 source.clip = current.clip;
@@ -129,7 +136,27 @@ public class Voice : MonoBehaviour
             t = silentClock;
             ended = t >= current.length;
         }
-        if (ended) { current = null; Clear(); return; }
+        if (ended)
+        {
+            // The voice is done: leave its last phrase up long enough to be read (less when another line is waiting).
+            if (lingerUntil < 0f)
+            {
+                Cue last = current.cues.Count > 0 ? current.cues[current.cues.Count - 1] : null;
+                float shown = last != null ? current.length - last.start : 0f;
+                float chars = last != null ? string.Join(" ", last.words).Length : 0f;
+                float need = Mathf.Clamp(chars / ComfortSpeed - shown, 0.9f, MaxLinger);
+                lingerUntil = Time.unscaledTime + (queue.Count > 0 ? Mathf.Min(need, 1.2f) : need);
+            }
+            if (Time.unscaledTime >= lingerUntil) { current = null; lingerUntil = -1f; Clear(); return; }
+            Cue stay = current.cues.Count > 0 ? current.cues[current.cues.Count - 1] : null;
+            if (stay == null) { current = null; lingerUntil = -1f; Clear(); return; }
+            Active = true;
+            Speaker = current.speaker ?? "";
+            Spoken = string.Join(" ", stay.words);
+            Upcoming = "";
+            Alpha = Mathf.Clamp01((lingerUntil - Time.unscaledTime) / 0.25f);
+            return;
+        }
         Show(current, t);
     }
 
@@ -143,8 +170,8 @@ public class Voice : MonoBehaviour
             if (line.cues[i].start <= t) cue = line.cues[i];
             else { next = line.cues[i]; break; }
         }
-        // Not yet at the first phrase, or in a silence between two phrases.
-        if (cue == null || (t > cue.end + FadeOut && (next == null || next.start - cue.end > 0.6f)))
+        // Not yet at the first phrase. (Between two phrases the earlier one stays up: more time to read it.)
+        if (cue == null)
         {
             Active = false;
             Alpha = 0f;
@@ -161,10 +188,7 @@ public class Voice : MonoBehaviour
         Upcoming = rest.ToString();
 
         float a = Mathf.Clamp01((t - cue.start) / FadeIn);
-        bool pauseAfter = next == null || next.start - cue.end > 0.6f;
-        if (pauseAfter && t > cue.end) a = Mathf.Min(a, 1f - Mathf.Clamp01((t - cue.end) / FadeOut));
-        // The last phrase fades as the voice ends, so nothing is left on screen afterwards.
-        if (next == null) a = Mathf.Min(a, Mathf.Clamp01((line.length - t) / FadeOut));
+        // (The last phrase does not fade with the voice: it stays a moment longer, see Update.)
         Alpha = a;
     }
 
@@ -203,13 +227,13 @@ public class Voice : MonoBehaviour
         int chars = 0;
         foreach (string w in words)
         {
-            if (phrase.Count > 0 && chars + 1 + w.Length > 46) { phrases.Add(phrase); phrase = new List<string>(); chars = 0; }
+            if (phrase.Count > 0 && chars + 1 + w.Length > PhraseChars) { phrases.Add(phrase); phrase = new List<string>(); chars = 0; }
             phrase.Add(w);
             chars += (chars > 0 ? 1 : 0) + w.Length;
             char last = w[w.Length - 1];
             bool sentence = last == '.' || last == '!' || last == '?';
             bool comma = last == ',' || last == ';' || last == ':';
-            if ((sentence && chars >= 12) || (comma && chars >= 30)) { phrases.Add(phrase); phrase = new List<string>(); chars = 0; }
+            if ((sentence && chars >= 48) || (comma && chars >= 70)) { phrases.Add(phrase); phrase = new List<string>(); chars = 0; }
         }
         if (phrase.Count > 0) phrases.Add(phrase);
 

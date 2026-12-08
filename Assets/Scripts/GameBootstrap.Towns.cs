@@ -57,9 +57,10 @@ public partial class GameBootstrap
     // Signs over the three shopkeepers.
     void ShopSigns(string healer, string guns, string gear)
     {
-        TownLabel(new Vector3(-10f, 4.3f, 13f), healer, new Color(0.6f, 1f, 0.7f));
-        TownLabel(new Vector3(0f, 4.3f, 14f), guns, new Color(1f, 0.6f, 0.45f));
-        TownLabel(new Vector3(10f, 4.3f, 13f), gear, new Color(0.6f, 0.8f, 1f));
+        // High over the stalls, clear of the names and the "!" marks over the shopkeepers' heads.
+        TownLabel(new Vector3(-10f, 6.2f, 13f), healer, new Color(0.6f, 1f, 0.7f));
+        TownLabel(new Vector3(0f, 6.2f, 14f), guns, new Color(1f, 0.6f, 0.45f));
+        TownLabel(new Vector3(10f, 6.2f, 13f), gear, new Color(0.6f, 0.8f, 1f));
     }
 
     void Fire(Vector3 at, bool barrel)

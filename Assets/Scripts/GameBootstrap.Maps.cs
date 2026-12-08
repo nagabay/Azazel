@@ -506,9 +506,9 @@ public partial class GameBootstrap
         {
             if (!r || !world || !r.transform.IsChildOf(world)) continue;
             float d = (r.transform.position - hero).sqrMagnitude;
-            if (d > 9f * 9f && d < 42f * 42f && grid.WalkDistance(r.transform.position) < 75f) near.Add(r);
+            if (d > 24f * 24f && d < 58f * 58f && grid.WalkDistance(r.transform.position) < 95f) near.Add(r);
         }
-        if (near.Count == 0) return RandomRoadPoint();
+        if (near.Count == 0) return grid.RandomNear(hero, 26f, 46f, out Vector3 away) ? GroundHeight.At(away, 1f) : RandomRoadPoint();
         Rift pick = near[Random.Range(0, near.Count)];
         pick.Flare();
         Vector2 j = Random.insideUnitCircle * 1.2f;

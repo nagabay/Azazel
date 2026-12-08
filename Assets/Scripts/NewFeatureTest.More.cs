@@ -22,6 +22,7 @@ public partial class NewFeatureTest
         if (parts.Contains("objectives")) yield return ObjectivesPart();
         if (parts.Contains("feedback")) yield return FeedbackPart();
         if (parts.Contains("fbsend")) yield return FeedbackSendPart();
+        if (parts.Contains("dec8")) yield return Dec8Part();
     }
 
     // The sculpted props in place: go stand among the thickest cluster of them and look.

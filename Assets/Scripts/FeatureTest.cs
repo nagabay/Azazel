@@ -19,6 +19,7 @@ public class FeatureTest : MonoBehaviour
         if (!File.Exists(Path.Combine(Dir, "feature_request.txt")) || File.Exists(Path.Combine(Dir, "feature_done.txt"))) return;
         Application.runInBackground = true;
         new GameObject("FeatureTest").AddComponent<FeatureTest>();
+        GameUI.NoGuides = true;     // the first-time guide cards would hold the game still in the middle of a check
     }
 
     readonly List<string> log = new List<string>();

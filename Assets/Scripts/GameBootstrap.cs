@@ -441,12 +441,16 @@ public partial class GameBootstrap : MonoBehaviour
         Stats.grenadeType = Mathf.Clamp(d.grenadeType, 0, 2);
         Stats.story = d.story;
         Stats.adaBrief = d.adaBrief;
+        Stats.npcJobs = d.npcJobs;
 
         Stats.OnChanged += ApplyStats;
         Stats.OnLevelUp += lvl =>
         {
             PlayerHealth.SetMax(Stats.MaxHealth);
             ui.Toast($"LEVEL {lvl}  ·  SKILL POINT READY (K)", Item.RarityColor(Rarity.Legendary));
+            ui.Guide("levelup", "LEVEL UP!", "You gained a level: your life and your damage went up, and you were healed to full.",
+                "Every level gives one skill point. Press K to open the skill tree and spend it: point at a skill to read what it does, click to learn it.",
+                "The possessed grow with you. Better gear (I) and well-spent skill points are what keep you ahead of them.");
             SoundFX.Play(SoundFX.LevelUp, player.transform.position, 0.8f);
             if (lvl % 3 == 0) HeroSays(1);
         };
@@ -525,6 +529,7 @@ public partial class GameBootstrap : MonoBehaviour
         DifficultyTier tier = Difficulty.Tier;
         Stats.kills++;
         CountStageKill(pos);
+        if (!InTown) JobCount(VendorKind.Gunsmith);
         float leech = Stats.Total(Stat.LifeOnKill);
         // Skill tree: healing on every kill, and the Brute's Rampage.
         SkillTree tree = Stats.Tree;
@@ -631,6 +636,7 @@ public partial class GameBootstrap : MonoBehaviour
         if (UnityEngine.Random.value < 0.3f)
             LootDrop.Spawn(ItemGenerator.Generate((int)Stats.hero.style, Stats.level, tier.lootLuck), c.transform.position);
         ui.Toast("Civilian rescued", new Color(0.5f, 0.85f, 1f));
+        JobCount(VendorKind.Outfitter);
         SoundFX.Play(SoundFX.Loot, c.transform.position, 0.5f);
         ui.RefreshHud();
     }
@@ -650,6 +656,10 @@ public partial class GameBootstrap : MonoBehaviour
         if (Stats.AddToInventory(drop.item))
         {
             ui.Toast(drop.item.name, Item.RarityColor(drop.item.rarity));
+            if (!drop.item.FitsHero(Stats.hero))
+                ui.Guide("misfit", "NOT YOUR KIND OF WEAPON", $"The {drop.item.name} was made for {HeroDef.All[Mathf.Clamp(drop.item.heroStyle, 0, HeroDef.All.Length - 1)].name}'s way of fighting.",
+                    "You can still use it: any hero can carry and use any weapon. But in your hands it does 40% less damage and attacks 20% slower, and its special trick is lost.",
+                    "Keep it if its numbers still beat what you hold, or sell it to the weapons dealer. Weapons made for your hero say so in their details.");
             SoundFX.Play(SoundFX.Loot, player.transform.position, 0.6f);
             Destroy(drop.gameObject);
         }

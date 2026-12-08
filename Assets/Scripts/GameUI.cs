@@ -35,6 +35,11 @@ public partial class GameUI : MonoBehaviour
     RectTransform miniMarker, bigMarker, bigRoot;
     Text exploredText;
     const float MiniWindow = 56f;   // meters shown across the minimap
+    // Waypoints (GameBootstrap.Waypoints.cs): numbered badges on both maps, a list beside the full map, and on the minimap
+    // an arrow toward the next one with its name and distance over it.
+    RectTransform miniBadgeRoot, bigBadgeRoot, miniArrow;
+    readonly List<RectTransform> miniBadges = new List<RectTransform>(), bigBadges = new List<RectTransform>();
+    Text wayText, wayList, sneakText;
 
     Item selected;
 
@@ -97,6 +102,7 @@ public partial class GameUI : MonoBehaviour
         }
         UpdateMaps();
         UpdateSubtitles();
+        UpdateGuides();
 
         if (toastText)
         {
@@ -418,10 +424,16 @@ public partial class GameUI : MonoBehaviour
         UIKit.Panel(root, "Skill Bar", new Vector2(0.5f, 0f), new Vector2(-50f, 95f), new Vector2(760f, 150f), new Color(0f, 0f, 0f, 0.55f)).GetComponent<Image>().raycastTarget = false;
         for (int i = 0; i < skills.Length && i < skillShade.Length; i++)
         {
-            RectTransform slot = UIKit.Framed(root, skills[i].name, new Vector2(0.5f, 0f), new Vector2(-362f + i * 104f, 105f), new Vector2(98f, 112f),
+            RectTransform slot = UIKit.Framed(root, skills[i].name, new Vector2(0.5f, 0f), new Vector2(-362f + i * 104f, 105f), new Vector2(100f, 116f),
                 i >= 4 ? new Color(0.7f, 0.45f, 0.2f) : new Color(0.55f, 0.45f, 0.35f), new Color(0.12f, 0.08f, 0.07f));
             slot.GetComponent<Image>().raycastTarget = false;
-            UIKit.Label(slot, skills[i].name, 17, TextAnchor.MiddleCenter, UIKit.Bone);
+            Text skillName = UIKit.Label(slot, skills[i].name, 20, TextAnchor.LowerCenter, UIKit.Bone);
+            skillName.rectTransform.offsetMin = new Vector2(2f, 8f);
+            skillName.rectTransform.offsetMax = new Vector2(-2f, -4f);
+            // A long word is lettered a little smaller rather than broken in two ("SUPPRESS / IVE").
+            int longest = 1;
+            foreach (string word in skills[i].name.Split(' ')) longest = Mathf.Max(longest, word.Length);
+            skillName.fontSize = Mathf.Clamp(Mathf.FloorToInt(98f / (0.58f * longest)), 15, 20);
             UIKit.TextAt(slot, skills[i].key, new Vector2(0f, 1f), new Vector2(26f, -16f), new Vector2(60f, 26f), 18, TextAnchor.MiddleLeft, Item.RarityColor(Rarity.Rare));
             RectTransform shade = UIKit.Stretch(slot, "Cooldown", new Color(0f, 0f, 0f, 0.7f));
             shade.offsetMin = new Vector2(3f, 3f);
@@ -432,11 +444,14 @@ public partial class GameUI : MonoBehaviour
         }
 
         // Potion, left of the skill bar.
-        RectTransform potion = UIKit.Framed(root, "Potion", new Vector2(0.5f, 0f), new Vector2(-485f, 105f), new Vector2(90f, 118f),
+        RectTransform potion = UIKit.Framed(root, "Potion", new Vector2(0.5f, 0f), new Vector2(-549f, 105f), new Vector2(82f, 116f),
             new Color(0.6f, 0.1f, 0.1f), new Color(0.15f, 0.04f, 0.04f));
         potion.GetComponent<Image>().raycastTarget = false;
         UIKit.TextAt(potion, "Q", new Vector2(0f, 1f), new Vector2(22f, -16f), new Vector2(40f, 26f), 18, TextAnchor.MiddleLeft, Item.RarityColor(Rarity.Rare));
-        potionText = UIKit.Label(potion, "", 22, TextAnchor.LowerCenter, UIKit.Bone);
+        potionText = UIKit.Label(potion, "", 20, TextAnchor.LowerCenter, UIKit.Bone);
+        potionText.rectTransform.offsetMin = new Vector2(1f, 8f);
+        potionText.rectTransform.offsetMax = new Vector2(-1f, -4f);
+        potionText.fontSize = 17;
 
         // Life (left of the bar) and level.
         RectTransform hpBg = UIKit.Panel(root, "Life", new Vector2(0.5f, 0f), new Vector2(-50f, 196f), new Vector2(760f, 40f), new Color(0.035f, 0.043f, 0.063f, 0.92f));
@@ -455,7 +470,7 @@ public partial class GameUI : MonoBehaviour
         BuildMinimap(root);
 
         // Level progress under the skill bar: current level on the left, next on the right.
-        RectTransform xpBg = UIKit.Framed(root, "XP", new Vector2(0.5f, 0f), new Vector2(-50f, 10f), new Vector2(1000f, 20f),
+        RectTransform xpBg = UIKit.Framed(root, "XP", new Vector2(0.5f, 0f), new Vector2(-50f, 15f), new Vector2(1000f, 28f),
             new Color(0.45f, 0.36f, 0.25f), new Color(0.04f, 0.03f, 0.05f, 0.9f));
         xpBg.GetComponent<Image>().raycastTarget = false;
         xpFill = UIKit.Stretch(xpBg, "Fill", Color.white);
@@ -465,8 +480,8 @@ public partial class GameUI : MonoBehaviour
         xpFillImg = xpFill.GetComponent<Image>();
         xpFillImg.raycastTarget = false;
         xpText = UIKit.Label(xpBg, "", 15, TextAnchor.MiddleCenter, Color.white);
-        xpLevelLeft = UIKit.TextAt(root, "", new Vector2(0.5f, 0f), new Vector2(-590f, 10f), new Vector2(70f, 28f), 22, TextAnchor.MiddleRight, Item.RarityColor(Rarity.Legendary));
-        xpLevelRight = UIKit.TextAt(root, "", new Vector2(0.5f, 0f), new Vector2(490f, 10f), new Vector2(70f, 28f), 22, TextAnchor.MiddleLeft, UIKit.Dim);
+        xpLevelLeft = UIKit.TextAt(root, "", new Vector2(0.5f, 0f), new Vector2(-590f, 15f), new Vector2(70f, 28f), 22, TextAnchor.MiddleRight, Item.RarityColor(Rarity.Legendary));
+        xpLevelRight = UIKit.TextAt(root, "", new Vector2(0.5f, 0f), new Vector2(490f, 15f), new Vector2(70f, 28f), 22, TextAnchor.MiddleLeft, UIKit.Dim);
         shownLevel = s.level;
 
         // Right of the bar: gold, kills, power.
@@ -488,10 +503,9 @@ public partial class GameUI : MonoBehaviour
         UIKit.MakeButton(root, "MENU", new Vector2(1f, 1f), new Vector2(-100f, -45f), new Vector2(150f, 50f), new Color(0f, 0f, 0f, 0.55f), 24, ShowMainMenu, UIKit.Bone);
         UIKit.MakeButton(root, "CHARACTER (I)", new Vector2(1f, 1f), new Vector2(-300f, -45f), new Vector2(220f, 50f), new Color(0f, 0f, 0f, 0.55f), 22, OpenInventory, UIKit.Bone);
         UIKit.MakeButton(root, "CONTROLS (H)", new Vector2(1f, 1f), new Vector2(-535f, -45f), new Vector2(230f, 50f), new Color(0f, 0f, 0f, 0.55f), 22, ShowControls, UIKit.Bone);
-        string hint = PlayerController.Mode == MoveMode.ClickToMove
-            ? "Left-click or WASD: move   ·   Click an enemy: attack   ·   RMB, 1-5: skills   ·   F: knife   ·   Q: potion   ·   M: map   ·   H: all controls"
-            : "WASD: move   ·   Left mouse: attack   ·   RMB, 1-5: skills   ·   F: knife   ·   Q: potion   ·   M: map   ·   H: all controls";
-        UIKit.TextAt(root, hint, new Vector2(0.5f, 1f), new Vector2(-180f, -20f), new Vector2(1300f, 30f), 18, TextAnchor.MiddleCenter, UIKit.Dim);
+        // One short line: everything else is on the controls sheet (H).
+        string hint = "H: all controls   ·   M: map   ·   I: character   ·   SPACE: jump   ·   CTRL: sneak   ·   T: portal to the safe zone";
+        UIKit.TextAt(root, hint, new Vector2(0.5f, 1f), new Vector2(-330f, -20f), new Vector2(1180f, 30f), 20, TextAnchor.MiddleCenter, UIKit.Dim);
 
         BuildWorldHud(root);
         RefreshHud();
@@ -509,7 +523,7 @@ public partial class GameUI : MonoBehaviour
         if (s.hero.style == CombatStyle.Ranged) { cells.Add(("FragGrenade", "C", 1)); cells.Add(("Bazooka", "E", 2)); }
         cells.Add(("Knife", "F", 3));
         const float gap = 8f;
-        float Wd(int which) => which == 1 ? 300f : which == 3 ? 150f : 196f;    // the grenade cell lists all three kinds
+        float Wd(int which) => which == 1 ? 300f : which == 3 ? 186f : 236f;    // the grenade cell lists all three kinds
         float total = -gap;
         foreach (var c in cells) total += Wd(c.which) + gap;
         float x = -50f - total / 2f;
@@ -537,7 +551,7 @@ public partial class GameUI : MonoBehaviour
             Text t = UIKit.TextAt(cell, c.which == 3 ? "KNIFE" : "", new Vector2(0f, 0.5f), new Vector2(54f + (w - 84f) / 2f, 0f), new Vector2(w - 84f, 40f), 18, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.6f));
             t.raycastTarget = false;
             t.supportRichText = true;
-            UIKit.TextAt(cell, c.key, new Vector2(1f, 1f), new Vector2(-12f, -12f), new Vector2(24f, 20f), 14, TextAnchor.MiddleCenter, Item.RarityColor(Rarity.Rare));
+            UIKit.TextAt(cell, c.key, new Vector2(1f, 1f), new Vector2(-14f, -14f), new Vector2(28f, 26f), 20, TextAnchor.MiddleCenter, Item.RarityColor(Rarity.Rare));
             if (c.which == 0) ammoCell = t; else if (c.which == 1) grenadeCell = t; else if (c.which == 2) rocketCell = t;
         }
     }
@@ -569,8 +583,17 @@ public partial class GameUI : MonoBehaviour
         miniMap = Raw(rotator, map.MapTexture);
         miniFog = Raw(rotator, map.FogTexture);
 
+        miniBadgeRoot = UIKit.Stretch(frame, "Waypoints", Color.clear);
+        miniBadges.Clear();
+        bigBadges.Clear();
+        miniArrow = Marker(frame, 40f, new Color(1f, 0.82f, 0.3f), new Color(1f, 0.95f, 0.7f));
+        miniArrow.name = "Way Arrow";
+        miniArrow.gameObject.SetActive(false);
         miniMarker = Marker(frame, 22f);
         exploredText = UIKit.TextAt(root, "", new Vector2(0f, 0f), new Vector2(200f, 395f), new Vector2(330f, 30f), 20, TextAnchor.MiddleCenter, UIKit.Dim);
+        wayText = UIKit.TextAt(root, "", new Vector2(0f, 0f), new Vector2(215f, 446f), new Vector2(400f, 62f), 22, TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.3f));
+        sneakText = UIKit.TextAt(root, "SNEAKING", new Vector2(0f, 0f), new Vector2(200f, 500f), new Vector2(330f, 32f), 24, TextAnchor.MiddleCenter, new Color(0.65f, 1f, 0.75f));
+        sneakText.gameObject.SetActive(false);
 
         // Full map (M), centered, north up.
         bigRoot = UIKit.Framed(root, "Full Map", new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(820f, 820f),
@@ -581,8 +604,16 @@ public partial class GameUI : MonoBehaviour
         inner.offsetMax = new Vector2(-10f, -10f);
         bigMap = Raw(inner, map.MapTexture);
         bigFog = Raw(inner, map.FogTexture);
+        bigBadgeRoot = UIKit.Stretch(inner, "Waypoints", Color.clear);
         bigMarker = Marker(inner, 26f);
-        UIKit.TextAt(bigRoot, "THE CITY  —  ACT I", new Vector2(0.5f, 1f), new Vector2(0f, 26f), new Vector2(800f, 40f), 30, TextAnchor.MiddleCenter, UIKit.Bone);
+        StageDef here = game.Stage;
+        UIKit.TextAt(bigRoot, here != null ? $"{here.name.ToUpper()}  ·  {here.actName}" : "THE MAP", new Vector2(0.5f, 1f), new Vector2(0f, 26f), new Vector2(800f, 40f), 30, TextAnchor.MiddleCenter, UIKit.Bone);
+        // The list of places to go, to the right of the map.
+        RectTransform listBox = UIKit.Card(bigRoot, "Way List", new Vector2(1f, 0.5f), new Vector2(250f, 20f), new Vector2(460f, 600f), new Color(0.03f, 0.035f, 0.05f, 0.94f));
+        listBox.GetComponent<Image>().raycastTarget = false;
+        UIKit.TitleAt(listBox, "WHERE TO GO", new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(420f, 40f), 28, TextAnchor.MiddleLeft);
+        wayList = UIKit.TextAt(listBox, "", new Vector2(0.5f, 1f), new Vector2(0f, -325f), new Vector2(420f, 500f), 22, TextAnchor.UpperLeft, UIKit.TextMain);
+        wayList.supportRichText = true;
         UIKit.TextAt(bigRoot, "GAME PAUSED   ·   M or Esc: back to the game", new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(800f, 34f), 22, TextAnchor.MiddleCenter, UIKit.ComicYellow);
         bigRoot.gameObject.SetActive(false);
     }
@@ -602,15 +633,108 @@ public partial class GameUI : MonoBehaviour
     }
 
     // An arrow made of a rotated square plus a tip, pointing "up" in its own space.
-    static RectTransform Marker(RectTransform parent, float size)
+    static RectTransform Marker(RectTransform parent, float size) => Marker(parent, size, new Color(1f, 0.85f, 0.3f), new Color(1f, 0.95f, 0.6f));
+
+    static RectTransform Marker(RectTransform parent, float size, Color bodyColor, Color tipColor)
     {
         RectTransform m = UIKit.Panel(parent, "Player", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(size, size), Color.clear);
-        RectTransform body = UIKit.Panel(m, "Body", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(size * 0.55f, size * 0.55f), new Color(1f, 0.85f, 0.3f));
+        RectTransform body = UIKit.Panel(m, "Body", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(size * 0.55f, size * 0.55f), bodyColor);
         body.localEulerAngles = new Vector3(0f, 0f, 45f);
         body.GetComponent<Image>().raycastTarget = false;
-        RectTransform tip = UIKit.Panel(m, "Tip", new Vector2(0.5f, 0.5f), new Vector2(0f, size * 0.42f), new Vector2(size * 0.18f, size * 0.4f), new Color(1f, 0.95f, 0.6f));
+        RectTransform tip = UIKit.Panel(m, "Tip", new Vector2(0.5f, 0.5f), new Vector2(0f, size * 0.42f), new Vector2(size * 0.18f, size * 0.4f), tipColor);
         tip.GetComponent<Image>().raycastTarget = false;
         return m;
+    }
+
+    // A waypoint's badge: a small plate in its colour with its label ("1", "S2", "BOSS") in dark lettering.
+    static RectTransform Badge(RectTransform parent)
+    {
+        RectTransform b = UIKit.Panel(parent, "Waypoint", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30f, 30f), Color.white);
+        Image img = b.GetComponent<Image>();
+        UIKit.Style(img, UIKit.Cut4);
+        img.raycastTarget = false;
+        UIKit.AddOutline(b, new Color(0.03f, 0.02f, 0.03f, 1f), true);
+        Text t = UIKit.Label(b, "", 20, TextAnchor.MiddleCenter, new Color(0.05f, 0.04f, 0.05f));
+        t.font = UIKit.MetaFont;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.rectTransform.offsetMin = t.rectTransform.offsetMax = Vector2.zero;
+        foreach (Outline o in t.GetComponents<Outline>()) Destroy(o);      // dark letters on a bright plate: no ink edge
+        foreach (Shadow sh in t.GetComponents<Shadow>()) Destroy(sh);
+        return b;
+    }
+
+    static void SetBadge(RectTransform b, Waypoint w, Vector2 pos, float scale)
+    {
+        if (!b.gameObject.activeSelf) b.gameObject.SetActive(true);
+        b.anchoredPosition = pos;
+        b.sizeDelta = new Vector2(Mathf.Max(30f, 16f + w.label.Length * 13f), 30f) * scale;
+        b.GetComponent<Image>().color = w.color;
+        Text t = b.GetComponentInChildren<Text>();
+        if (t && t.text != w.label) t.text = w.label;
+    }
+
+    void UpdateWaypoints(Transform hero, bool bigOpen)
+    {
+        if (!miniBadgeRoot) return;
+        IReadOnlyList<Waypoint> ways = game.Waypoints;
+        Waypoint next = game.NextWaypoint;
+        while (miniBadges.Count < ways.Count) miniBadges.Add(Badge(miniBadgeRoot));
+        for (int i = ways.Count; i < miniBadges.Count; i++) if (miniBadges[i].gameObject.activeSelf) miniBadges[i].gameObject.SetActive(false);
+
+        // The minimap is turned 45 degrees and shows MiniWindow metres across 322 pixels, with the hero in the middle.
+        const float pxPerMetre = 322f / MiniWindow, edge = 146f, k = 0.70710678f;
+        bool arrow = false;
+        for (int i = 0; i < ways.Count; i++)
+        {
+            Waypoint w = ways[i];
+            float dx = w.at.x - hero.position.x, dz = w.at.z - hero.position.z;
+            Vector2 p = new Vector2((dx - dz) * k, (dx + dz) * k) * pxPerMetre;
+            float far = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y));
+            bool outside = far > edge;
+            if (outside && w != next) { if (miniBadges[i].gameObject.activeSelf) miniBadges[i].gameObject.SetActive(false); continue; }
+            if (outside) p *= edge / far;
+            SetBadge(miniBadges[i], w, p, w == next ? 1f : 0.82f);
+            if (w == next && outside)
+            {
+                // The way to go: an arrow just inside the badge, pointing out at it.
+                arrow = true;
+                Vector2 dir = p.normalized;
+                miniArrow.anchoredPosition = p - dir * 40f;
+                miniArrow.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                float beat = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 5f);
+                miniArrow.localScale = new Vector3(beat, beat, 1f);
+            }
+        }
+        if (miniArrow.gameObject.activeSelf != arrow) miniArrow.gameObject.SetActive(arrow);
+        if (wayText)
+        {
+            string line = "";
+            if (next != null)
+            {
+                float d = new Vector2(next.at.x - hero.position.x, next.at.z - hero.position.z).magnitude;
+                line = $"NEXT: {next.label}  ·  {Mathf.RoundToInt(d)} m\n{next.title}";
+            }
+            if (wayText.text != line) wayText.text = line;
+        }
+        if (sneakText && sneakText.gameObject.activeSelf != PlayerController.Sneaking) sneakText.gameObject.SetActive(PlayerController.Sneaking);
+
+        if (!bigOpen || !bigBadgeRoot) return;
+        while (bigBadges.Count < ways.Count) bigBadges.Add(Badge(bigBadgeRoot));
+        for (int i = ways.Count; i < bigBadges.Count; i++) if (bigBadges[i].gameObject.activeSelf) bigBadges[i].gameObject.SetActive(false);
+        Vector2 size = bigBadgeRoot.rect.size;
+        var list = new System.Text.StringBuilder();
+        for (int i = 0; i < ways.Count; i++)
+        {
+            Waypoint w = ways[i];
+            Vector2 uv = MapSystem.WorldToUV(w.at);
+            SetBadge(bigBadges[i], w, new Vector2((uv.x - 0.5f) * size.x, (uv.y - 0.5f) * size.y), 1.15f);
+            float d = new Vector2(w.at.x - hero.position.x, w.at.z - hero.position.z).magnitude;
+            list.Append($"<color=#{ColorUtility.ToHtmlStringRGB(w.color)}>{w.label}</color>   {w.title}   <color=#8B98AD>{Mathf.RoundToInt(d)} m</color>\n\n");
+        }
+        if (ways.Count == 0) list.Append("Nothing is marked right now. The line at the top right of the screen says what to do.");
+        else list.Append("<color=#8B98AD>1, 2, 3: your mission, in order.\nS: Ada's side jobs.  J: a shopkeeper's job.</color>");
+        string text = list.ToString();
+        if (wayList && wayList.text != text) wayList.text = text;
     }
 
     void UpdateMaps()
@@ -638,6 +762,7 @@ public partial class GameUI : MonoBehaviour
         }
         if (exploredText && Time.frameCount % 30 == 0)
             exploredText.text = $"Explored {Mathf.RoundToInt(map.ExploredFraction() * 100f)}%";
+        UpdateWaypoints(p, bigRoot && bigRoot.gameObject.activeSelf);
     }
 
     public void ClearHud()
@@ -724,7 +849,7 @@ public partial class GameUI : MonoBehaviour
             {
                 Health eh = hovered.GetComponent<Health>();
                 enemyFill.anchorMax = new Vector2(Mathf.Clamp01(eh.Current / Mathf.Max(eh.maxHealth, 1f)), 1f);
-                string who = hovered.IsCharmed ? hovered.name + "  (charmed)" : hovered.IsStunned ? hovered.name + "  (stunned)" : hovered.name;
+                string who = hovered.IsCharmed ? hovered.name + "  (charmed)" : hovered.IsStunned ? hovered.name + "  (stunned)" : hovered.CanBeSurprised ? hovered.name + "  (has not seen you)" : hovered.name;
                 enemyName.text = who + $"   ·   Level {game.Stats.level}";
             }
         }
@@ -823,7 +948,7 @@ public partial class GameUI : MonoBehaviour
         UIKit.TextAt(root, $"{s.inventory.Count} / {PlayerStats.InventorySize}", new Vector2(0.5f, 0.5f), new Vector2(600f, -150f), new Vector2(640f, 30f), 22, TextAnchor.MiddleRight, UIKit.Dim);
 
         if (selected != null) Tooltip(root, selected);
-        else UIKit.TextAt(root, "Select an item to see its details.", new Vector2(0.5f, 0.5f), new Vector2(600f, -330f), new Vector2(640f, 60f), 26, TextAnchor.MiddleCenter, UIKit.Dim);
+        else UIKit.TextAt(root, "Click an item to see its details.\nDouble-click it to put it on (or take it off).", new Vector2(0.5f, 0.5f), new Vector2(600f, -330f), new Vector2(640f, 90f), 26, TextAnchor.MiddleCenter, UIKit.Dim);
     }
 
     void GearSlot(RectTransform root, ItemSlot slot, Vector2 pos)
@@ -851,8 +976,36 @@ public partial class GameUI : MonoBehaviour
         drag.ui = this; drag.item = it; drag.icon = icon; drag.fromEquipped = equipped;
         UIKit.TextAt(cell, it.itemPower.ToString(), new Vector2(1f, 0f), new Vector2(-24f, 14f), new Vector2(60f, 22f), 16, TextAnchor.MiddleRight, UIKit.Dim);
         Button b = cell.gameObject.AddComponent<Button>();
-        b.onClick.AddListener(() => { selected = it; BuildInventory(); });
+        b.onClick.AddListener(() =>
+        {
+            // A second click on the same item, soon after the first: a double click. It puts the item on (or takes it off).
+            bool twice = it == lastClicked && Time.unscaledTime - lastClickAt < 0.45f;
+            lastClicked = it;
+            lastClickAt = Time.unscaledTime;
+            selected = it;
+            if (twice) { lastClicked = null; QuickEquip(it, equipped); }
+            else BuildInventory();
+        });
         return cell;
+    }
+
+    Item lastClicked;
+    float lastClickAt;
+
+    // Double click: an item in the bag is put on; an item being worn goes back in the bag.
+    void QuickEquip(Item it, bool worn)
+    {
+        PlayerStats s = game.Stats;
+        if (!s || it == null) return;
+        if (worn)
+        {
+            if (!s.Unequip(it.slot)) { Toast("Inventory full", new Color(1f, 0.4f, 0.35f)); BuildInventory(); }
+            return;
+        }
+        bool done = s.Equip(it);
+        if (s.equipNote != null) Toast(s.equipNote, new Color(1f, 0.6f, 0.35f));
+        else if (done) SoundFX.Play(SoundFX.Click, s.transform.position, 0.5f);
+        if (!done) BuildInventory();
     }
 
     void Tooltip(RectTransform root, Item it)
@@ -866,7 +1019,8 @@ public partial class GameUI : MonoBehaviour
         UIKit.TextAt(tip, $"{it.rarity} {Item.SlotName(it.slot)}   ·   Item Power {it.itemPower}", new Vector2(0.5f, 1f), new Vector2(0f, -68f), new Vector2(620f, 30f), 22, TextAnchor.MiddleLeft, UIKit.Dim);
 
         var lines = new List<string> { it.BaseLabel };
-        if (WeaponTraits.Note(it) != null) lines.Add(WeaponTraits.Note(it));
+        if (it.FitNote(s.hero) != null) lines.Add(it.FitNote(s.hero));
+        else if (WeaponTraits.Note(it) != null) lines.Add(WeaponTraits.Note(it));
         foreach (Affix a in it.affixes) lines.Add(Item.StatLabel(a.stat, a.value));
         // Worn items use the whole width; an item that could replace one shares it with the comparison on the right.
         if (isEquipped) UIKit.TextAt(tip, string.Join("\n", lines), new Vector2(0.5f, 1f), new Vector2(0f, -165f), new Vector2(620f, 150f), 22, TextAnchor.UpperLeft, UIKit.Bone);

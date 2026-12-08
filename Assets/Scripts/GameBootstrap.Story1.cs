@@ -663,6 +663,9 @@ public partial class GameBootstrap
     void OnAdaTalk(Companion c)
     {
         if (c != companion || !c.Freed || adaTalking || !InTown) return;
+        ui.Guide("ada", "ADA THORNE", "Ada ran from the Order of the Gate and knows how it works. She waits in the safe zone of every stage.",
+            "A \"!\" over her head means she has news. Talk to her before you go out: she tells you what the stage's gate is and how to break it. That is your mission (1, 2, 3 on the map).",
+            "She also hands out the stage's two side jobs (S1 and S2 on the map). They only appear once she has told you about them.");
         StartCoroutine(AdaTalk());
     }
 
@@ -750,7 +753,7 @@ public static class UniqueWeapons
     public static Item Herald(int style, int level)
     {
         style = Mathf.Clamp(style, 0, 3);
-        Item it = ItemGenerator.Generate(style, level, 1.2f, ItemSlot.Weapon, Rarity.Unique);
+        Item it = ItemGenerator.OwnWeapon(style, level, 1.2f, Rarity.Unique);     // made for this hero
         it.name = HeraldNames[style];
         it.baseValue *= 1.3f;
         it.itemPower = Mathf.RoundToInt(it.itemPower * 1.15f);

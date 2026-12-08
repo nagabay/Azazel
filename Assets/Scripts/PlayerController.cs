@@ -11,6 +11,8 @@ public enum MoveMode { ClickToMove, WASD }
 // for as long as it is held. Keys are ignored while the player types in a text box.
 // A skill that is aimed first (the grenade) shows its preview while right mouse is held and goes off when it is let go;
 // X or Esc calls it off.
+// Space jumps. Ctrl held (or V, which switches it on and off) sneaks: half speed, and the possessed notice the hero far later.
+// Loot is picked up with a click: the hero walks to it and takes it. People in a safe zone are talked to with a click.
 [RequireComponent(typeof(CharacterController))]
 public class PlayerController : MonoBehaviour
 {
@@ -37,6 +39,24 @@ public class PlayerController : MonoBehaviour
     const float StuckAfter = 0.3f;
 
     public EnemyAI Hovered { get; private set; }
+
+    // ---- Jumping and sneaking ----
+    public const float JumpSpeed = 6.6f, JumpGravity = 1.8f, SneakSpeed = 0.5f;
+    public static bool Sneaking { get; private set; }
+    public bool Airborne => jumping;
+    bool jumping, sneakHeld;
+    LootDrop lootTarget;            // the item the hero is walking over to take
+#if UNITY_EDITOR
+    public static bool TestJump;    // development checks press the jump key
+#endif
+
+    static bool JumpPressed()
+    {
+#if UNITY_EDITOR
+        if (TestJump) { TestJump = false; return true; }
+#endif
+        return !UIKit.Typing && Input.GetKeyDown(KeyCode.Space);
+    }
 
     public static bool Aiming { get; private set; }     // a grenade throw is being aimed
     public static int AimEndedFrame = -1;               // so the Esc that calls a throw off does not also open the menu
@@ -100,7 +120,7 @@ public class PlayerController : MonoBehaviour
         combat.ShowGrenadePreview();
     }
 
-    void OnDisable() { EndAim(); TargetMarker.Show(null); }
+    void OnDisable() { EndAim(); TargetMarker.Show(null); Sneaking = false; LootDrop.SetHovered(null); }
 
     // For the development log: what the hero is trying to do right now.
     int clicks, stops;
@@ -114,6 +134,7 @@ public class PlayerController : MonoBehaviour
     public void MoveTo(Vector3 point)
     {
         attackTarget = null;
+        lootTarget = null;
         destination = point;
     }
 
@@ -133,6 +154,7 @@ public class PlayerController : MonoBehaviour
     {
         destination = null;
         attackTarget = null;
+        lootTarget = null;
     }
 
     void Update()
@@ -146,6 +168,9 @@ public class PlayerController : MonoBehaviour
 #if UNITY_EDITOR
         if (TestHover) Hovered = TestHover;
 #endif
+        // People to talk to and loot on the ground are pointed at the same way (an enemy under the mouse comes first).
+        Interactable.Refresh();
+        LootDrop.SetHovered(!paused && !overUI && !Hovered && !Interactable.Hovered ? LootDrop.UnderMouse() : null);
         // The enemy under the mouse is marked (TargetMarker), and it is what a click goes for: attacks and skills are aimed
         // at the enemy itself, not at the spot of ground the cursor happens to be over. No Shift needed.
         TargetMarker.Show(paused ? null : Hovered);
@@ -176,6 +201,12 @@ public class PlayerController : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.C)) combat.CycleGrenade();
             if (Input.GetKeyDown(KeyCode.E)) combat.FireBazooka();
 
+            // Sneaking: Ctrl held, or V to switch it on and off.
+            if (!UIKit.Typing && Input.GetKeyDown(KeyCode.V)) sneakHeld = !sneakHeld;
+            bool sneakNow = sneakHeld || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if (combat.peaceful) sneakNow = sneakHeld = false;
+            Sneaking = sneakNow;
+
             Vector2 keys = MoveKeys();
             if (Mode == MoveMode.ClickToMove && keys == Vector2.zero) move = ClickToMove(overUI, hasMouse, mouseGround);
             else
@@ -185,6 +216,20 @@ public class PlayerController : MonoBehaviour
             }
         }
         else if (Aiming) EndAim();   // a pause or a dash ends the aiming
+
+        // Loot the hero was sent to: taken as soon as he is beside it.
+        if (lootTarget)
+        {
+            Vector3 toLoot = lootTarget.transform.position - transform.position;
+            toLoot.y = 0f;
+            if (toLoot.sqrMagnitude <= LootDrop.Reach * LootDrop.Reach * 0.8f)
+            {
+                LootDrop taken = lootTarget;
+                Stop();
+                taken.Take();
+                move = Vector3.zero;
+            }
+        }
 
         if (attackTarget && attackTarget.IsDead) attackTarget = null;
         lastMove = move;
@@ -196,7 +241,7 @@ public class PlayerController : MonoBehaviour
         if (move.sqrMagnitude > 0.001f)
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(move), turnSpeed / heavy * Time.deltaTime);
 
-        Vector3 want = move * moveSpeed;
+        Vector3 want = move * moveSpeed * (Sneaking ? SneakSpeed : 1f);
         if (locked) planar = Vector3.zero;      // a dash or a pause owns the movement
         else
         {
@@ -205,7 +250,21 @@ public class PlayerController : MonoBehaviour
             planar = Vector3.MoveTowards(planar, want, rate * Time.deltaTime);
         }
 
-        verticalVelocity = cc.isGrounded ? -1f : verticalVelocity + Physics.gravity.y * Time.deltaTime;
+        // Gravity, and the jump: Space throws the hero up; he comes down faster than he rose, so it feels like a hop, not a float.
+        bool grounded = cc.isGrounded;
+        if (grounded && verticalVelocity <= 0f)
+        {
+            if (jumping) { jumping = false; Fx.Smoke(transform.position + Vector3.down * 0.85f, 2, 0.35f, new Color(0.5f, 0.48f, 0.45f, 0.5f), 0.25f, Vector3.up * 0.3f, 0.5f); }
+            verticalVelocity = -1f;
+        }
+        else verticalVelocity += Physics.gravity.y * (jumping ? JumpGravity : 1f) * Time.deltaTime;
+        if (!locked && grounded && !jumping && cc.enabled && JumpPressed())
+        {
+            verticalVelocity = JumpSpeed;
+            jumping = true;
+            CharacterAnimator jumper = GetComponent<CharacterAnimator>();
+            if (jumper) jumper.PlayAction(AnimLibrary.First("Jump_Start", "Jump", "Jump_Loop", "Roll"), 1.3f);
+        }
         if (cc.enabled) cc.Move((planar + Vector3.up * verticalVelocity) * Time.deltaTime);
         if (!locked) WatchForObstacle(move);
     }
@@ -254,21 +313,26 @@ public class PlayerController : MonoBehaviour
         if (!overUI && Input.GetMouseButtonDown(0))
         {
             if (shift) { Stop(); combat.UseSkill(0); }
-            else if (Hovered) { attackTarget = Hovered; destination = null; blockedPoint = null; }
-            else if (hasMouse) { attackTarget = null; destination = mouseGround; blockedPoint = null; }
+            else if (Hovered) { attackTarget = Hovered; destination = null; lootTarget = null; blockedPoint = null; }
+            else if (Interactable.Hovered) { }      // somebody to talk to: they call the hero over themselves
+            else if (LootDrop.Hovered)
+            {
+                // Loot: walk over and take it (at once, when it is already within reach).
+                LootDrop drop = LootDrop.Hovered;
+                if (!drop.Take()) { attackTarget = null; lootTarget = drop; destination = drop.transform.position; blockedPoint = null; }
+            }
+            else if (hasMouse) { attackTarget = null; lootTarget = null; destination = mouseGround; blockedPoint = null; }
         }
         else if (!overUI && Input.GetMouseButton(0))
         {
             if (shift) combat.UseSkill(0);
-            else if (!attackTarget && hasMouse)
+            else if (!attackTarget && !lootTarget && !Interactable.Hovered && !LootDrop.Hovered && hasMouse)
             {
                 // Hold to keep walking toward the cursor, unless that spot just proved unreachable.
                 if (blockedPoint.HasValue && (mouseGround - blockedPoint.Value).sqrMagnitude < 2.25f) { }
                 else { destination = mouseGround; blockedPoint = null; }
             }
         }
-
-        if (Input.GetKey(KeyCode.Space)) { Stop(); combat.UseSkill(0); }
 
         if (attackTarget)
         {
@@ -306,7 +370,12 @@ public class PlayerController : MonoBehaviour
         Vector3 forward = cam ? Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized : Vector3.forward;
         Vector3 right = cam ? Vector3.ProjectOnPlane(cam.right, Vector3.up).normalized : Vector3.right;
 
-        if ((!overUI && Input.GetMouseButton(0)) || Input.GetKey(KeyCode.Space)) combat.UseSkill(0);
+        // A click on loot takes it when the hero is beside it; any other click attacks toward the cursor.
+        if (!overUI && Input.GetMouseButtonDown(0) && LootDrop.Hovered)
+        {
+            if (!LootDrop.Hovered.Take()) DamageText.SpawnText(LootDrop.Hovered.transform.position + Vector3.up * 1.4f, "COME CLOSER", new Color(1f, 0.85f, 0.5f), 0.035f);
+        }
+        else if (!overUI && Input.GetMouseButton(0) && !LootDrop.Hovered && !Interactable.Hovered) combat.UseSkill(0);
         return forward * input.y + right * input.x;
     }
 

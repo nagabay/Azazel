@@ -33,7 +33,14 @@ public partial class GameBootstrap
         Vector3 b = QuestSpot(a);
         StartRescue(a);
         StartRitual(b);
-        if (ui) ui.Toast("Two side jobs are marked on your map (M).", QuestGold);
+        if (ui)
+        {
+            ui.Toast("Two side jobs are marked on your map (M): S1 and S2.", QuestGold);
+            ui.Guide("sidejobs", "SIDE JOBS", "Side jobs are optional. They pay well: rare or legendary gear, money and a lot of experience. They are S1 and S2 on the minimap and the map, under tall beams of light.",
+                "RESCUE THE HOSTAGES (blue): townspeople held by a cult Handler and his guards. Kill the Handler first; only then can you walk up to the hostages and free them.",
+                "STOP THE RITUAL (violet): chanters round a crack. When you come near, a 40-second clock starts: kill them all before it runs out. Too slow, and something comes through that you have to put down instead.",
+                "The shopkeepers in the safe zone have jobs of their own too: look for a \"!\" over their heads.");
+        }
     }
 
     void ClearQuests()
@@ -152,6 +159,9 @@ public partial class GameBootstrap
             EnemyAI c = spawner.SpawnKind(Around(at, 3f, i, n), EnemyKind.Howler, false, true);
             if (!c) continue;
             c.dormant = true;
+            c.wakeRadius = 9f;
+            c.ownThing = EnemyAI.OwnThing.Huddle;      // round the crack, chanting into it
+            c.SetHome(at);
             chanters.Add(c);
         }
         StartCoroutine(RunRitual(q, chanters, questRun));

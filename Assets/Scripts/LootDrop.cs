@@ -3,18 +3,56 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // An item lying on the street. Rare and better items show a light beam in their rarity color.
-// Walk over it to pick it up.
+// Click it to pick it up (the hero walks over if he is not next to it): nothing is taken just by walking past,
+// so the player chooses what goes in the bag. Pointing at it shows its name.
 public class LootDrop : MonoBehaviour
 {
     public static readonly List<LootDrop> All = new List<LootDrop>();
     public static Transform player;
     public static event Action<LootDrop> OnPickup;
 
+    public const float Reach = 1.9f;                    // close enough to take it
+    public static LootDrop Hovered { get; private set; }
+
+    // The item the mouse is on: the one nearest the cursor on screen, within a small circle round it.
+    public static LootDrop UnderMouse()
+    {
+        Camera cam = Camera.main;
+        if (!cam) return null;
+        Vector2 m = new Vector2(Input.mousePosition.x / Mathf.Max(Screen.width, 1), Input.mousePosition.y / Mathf.Max(Screen.height, 1));
+        float aspect = cam.aspect;
+        LootDrop best = null;
+        float bestD = 0.045f * 0.045f;      // about 50 pixels on a 1080-line screen
+        foreach (LootDrop d in All)
+        {
+            if (!d) continue;
+            Vector3 v = cam.WorldToViewportPoint(d.transform.position + Vector3.up * 0.15f);
+            if (v.z <= 0f) continue;
+            float dx = (v.x - m.x) * aspect, dy = v.y - m.y;
+            float sq = dx * dx + dy * dy;
+            if (sq < bestD) { bestD = sq; best = d; }
+        }
+        return best;
+    }
+
+    public static void SetHovered(LootDrop d) => Hovered = d;
+
+    // Takes it, if the hero is beside it. False when he is too far (or the bag is full: the game says so).
+    public bool Take()
+    {
+        if (!player) return false;
+        Vector3 d = player.position - transform.position;
+        d.y = 0f;
+        if (d.sqrMagnitude > Reach * Reach) return false;
+        OnPickup?.Invoke(this);
+        return true;
+    }
+
     public Item item;
     Transform gem;
     GameObject label;
     static Font font;
-    float nextTry;
+    bool labelPointed;
 
     public static void Spawn(Item item, Vector3 position)
     {
@@ -58,6 +96,8 @@ public class LootDrop : MonoBehaviour
         t.font = font;
         d.label.GetComponent<MeshRenderer>().material = font.material;
         t.text = item.name;
+        t.richText = true;
+        t.alignment = TextAlignment.Center;
         t.color = c;
         t.anchor = TextAnchor.MiddleCenter;
         t.fontSize = 48;
@@ -121,28 +161,28 @@ public class LootDrop : MonoBehaviour
     }
 
     void OnEnable() => All.Add(this);
-    void OnDisable() => All.Remove(this);
+    void OnDisable() { All.Remove(this); if (Hovered == this) Hovered = null; }
 
     void Update()
     {
+        bool pointed = Hovered == this;
         if (gem)
         {
-            gem.Rotate(0f, 120f * Time.deltaTime, 0f, Space.World);
-            gem.localPosition = new Vector3(0f, Mathf.Sin(Time.time * 3f) * 0.1f, 0f);
+            gem.Rotate(0f, (pointed ? 260f : 120f) * Time.deltaTime, 0f, Space.World);
+            gem.localPosition = new Vector3(0f, Mathf.Sin(Time.time * 3f) * 0.1f + (pointed ? 0.15f : 0f), 0f);
+            gem.localScale = Vector3.one * (pointed ? 1.3f : 1f);
         }
         if (label)
         {
-            bool show = item.rarity >= Rarity.Rare || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            bool show = pointed || item.rarity >= Rarity.Rare || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
             if (label.activeSelf != show) label.SetActive(show);
             if (show && Camera.main) label.transform.rotation = Camera.main.transform.rotation;
-        }
-        if (!player || Time.time < nextTry) return;
-        Vector3 d = player.position - transform.position;
-        d.y = 0f;
-        if (d.sqrMagnitude < 1.8f * 1.8f)
-        {
-            nextTry = Time.time + 1.5f;   // if the bag is full, don't spam
-            OnPickup?.Invoke(this);
+            if (pointed != labelPointed)
+            {
+                labelPointed = pointed;
+                TextMesh t = label.GetComponent<TextMesh>();
+                if (t) t.text = pointed ? item.name + "\n<size=30>CLICK TO PICK UP</size>" : item.name;
+            }
         }
     }
 }

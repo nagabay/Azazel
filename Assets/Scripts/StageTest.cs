@@ -17,6 +17,7 @@ public class StageTest : MonoBehaviour
         if (!File.Exists(Path.Combine(Dir, "request.txt")) || File.Exists(Path.Combine(Dir, "done.txt"))) return;
         Application.runInBackground = true;
         new GameObject("StageTest").AddComponent<StageTest>();
+        GameUI.NoGuides = true;     // the first-time guide cards would hold the game still in the middle of a check
     }
 
     readonly List<string> log = new List<string>();

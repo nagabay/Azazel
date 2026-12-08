@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Packs of the possessed waiting all over the stage, so no part of it is empty. They stand about, idle, until the hero
-// comes within sight; then the whole pack comes at once. The cracks still send more after him as before.
+// Packs of the possessed all over the stage, so no part of it is empty. Each pack is busy with something of its own
+// (EnemyAI.OwnThing): standing about, ambling round its patch, crouched in a huddle over something, or walking a beat.
+// They do not know where the hero is: one that sees him calls the rest (EnemyAI.Alert), and a pack that never sees him
+// can be walked round or crept up on. The cracks still send more, and those wander too.
 public partial class GameBootstrap
 {
     public static readonly List<List<EnemyAI>> Packs = new List<List<EnemyAI>>();
@@ -32,6 +34,8 @@ public partial class GameBootstrap
         {
             int size = Random.Range(3, 5) + step / 6;
             var pack = new List<EnemyAI>();
+            float roll = Random.value;
+            EnemyAI.OwnThing thing = roll < 0.3f ? EnemyAI.OwnThing.Huddle : roll < 0.6f ? EnemyAI.OwnThing.Loiter : roll < 0.85f ? EnemyAI.OwnThing.Patrol : EnemyAI.OwnThing.Stand;
             for (int k = 0; k < size; k++)
             {
                 Vector3 p = c + Quaternion.Euler(0f, k * (360f / size) + Random.Range(-20f, 20f), 0f) * Vector3.forward * Random.Range(1.2f, 3.2f);
@@ -39,6 +43,18 @@ public partial class GameBootstrap
                 EnemyAI e = spawner.SpawnDormant(GroundHeight.At(p, 1f), step >= 1 && k == 0 && Random.value < 0.2f);
                 if (!e) continue;
                 e.wakeRadius = PackWake;
+                e.ownThing = thing;
+                e.roamRadius = thing == EnemyAI.OwnThing.Patrol ? 13f : 5f;
+                e.SetHome(new Vector3(c.x, e.transform.position.y, c.z));
+                if (thing == EnemyAI.OwnThing.Huddle)
+                {
+                    // Crouched round the middle of the pack's spot, facing in.
+                    Vector3 inward = c - e.transform.position;
+                    inward.y = 0f;
+                    if (inward.sqrMagnitude > 0.05f) e.transform.rotation = Quaternion.LookRotation(inward);
+                    CharacterAnimator crouch = e.GetComponent<CharacterAnimator>();
+                    if (crouch && !e.cult && e.kind != EnemyKind.Brute) crouch.SetIdle(AnimLibrary.First("Crouch_Idle_Loop", "Zombie_Idle_Loop", "Idle_Loop"));
+                }
                 foreach (Animator a in e.GetComponentsInChildren<Animator>()) a.cullingMode = AnimatorCullingMode.CullCompletely;
                 pack.Add(e);
             }
@@ -46,16 +62,14 @@ public partial class GameBootstrap
         }
     }
 
-    // One of a pack wakes: the rest come with it.
+    // Packs that are gone are forgotten. (One of a pack that sees the hero calls the others itself: EnemyAI.Alert.)
     void UpdatePacks()
     {
         for (int i = Packs.Count - 1; i >= 0; i--)
         {
-            List<EnemyAI> pack = Packs[i];
-            bool any = false, awake = false;
-            foreach (EnemyAI e in pack) if (e && !e.IsDead) { any = true; if (!e.dormant) awake = true; }
-            if (!any) { Packs.RemoveAt(i); continue; }
-            if (awake) { foreach (EnemyAI e in pack) if (e && !e.IsDead) e.dormant = false; Packs.RemoveAt(i); }
+            bool any = false;
+            foreach (EnemyAI e in Packs[i]) if (e && !e.IsDead) { any = true; break; }
+            if (!any) Packs.RemoveAt(i);
         }
     }
 }

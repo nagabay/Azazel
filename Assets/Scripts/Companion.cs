@@ -15,6 +15,7 @@ public class Companion : MonoBehaviour
     public static event Action<Companion> OnTalk;
     public bool HasNews { get => news; set { news = value; if (marker) marker.gameObject.SetActive(value); } }
     bool news, walkingHere;
+    Interactable interact;
     Collider hitbox;
     TextMesh label, marker;
     Quaternion postFacing;
@@ -106,6 +107,12 @@ public class Companion : MonoBehaviour
             marker = Text("News", 3.35f, "!", 90, 0.06f, new Color(1f, 0.82f, 0.3f));
             marker.gameObject.SetActive(news);
         }
+        if (!interact)
+        {
+            interact = gameObject.AddComponent<Interactable>();
+            interact.promptHeight = 4.05f;
+            interact.available = () => Freed;
+        }
     }
 
     TextMesh Text(string name, float height, string text, int size, float charSize, Color color)
@@ -161,10 +168,9 @@ public class Companion : MonoBehaviour
         if (Time.timeScale == 0f || !hitbox) return;
 
         // Clicked: the hero walks over, and when he is close they talk (as with the shopkeepers).
-        bool overUI = EventSystem.current && EventSystem.current.IsPointerOverGameObject();
-        if (!overUI && Input.GetMouseButtonDown(0) && Camera.main)
+        if (Input.GetMouseButtonDown(0))
         {
-            walkingHere = hitbox.Raycast(RenderScale.MouseRay(Camera.main), out _, 200f);
+            walkingHere = interact && interact.Clicked;
             if (walkingHere) { PlayerController pc = hero.GetComponent<PlayerController>(); if (pc) pc.MoveTo(me + transform.forward * 1.6f); }
         }
         if (walkingHere && d < 2.6f)

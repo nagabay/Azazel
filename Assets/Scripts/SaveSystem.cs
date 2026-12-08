@@ -31,6 +31,7 @@ public class SaveData
     public int[] grenades;
     public int story;                       // the story's steps done (GameBootstrap.Story1.cs)
     public int adaBrief;                    // bit n: Ada has briefed stage n
+    public long npcJobs;                    // the shopkeepers' side jobs done (GameBootstrap.Jobs.cs)
 }
 
 // Three save slots, stored as JSON files in the game's persistent data folder.
@@ -60,6 +61,7 @@ public static class SaveSystem
             grenadeType = st.grenadeType,
             story = st.story,
             adaBrief = st.adaBrief,
+            npcJobs = st.npcJobs,
             difficulty = Difficulty.Current,
             savedAt = DateTime.Now.ToString("dd/MM/yyyy HH:mm"),
         };

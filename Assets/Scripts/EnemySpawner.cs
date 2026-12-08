@@ -55,9 +55,35 @@ public class EnemySpawner : MonoBehaviour
         nextAmbush = Time.time + UnityEngine.Random.Range(35f, 55f);
     }
 
+    // One that climbed out of a crack: it does not know where the hero is. It wanders its part of the street until it sees him.
+    static void MakeRoamer(EnemyAI e)
+    {
+        if (!e) return;
+        e.roams = true;
+        e.dormant = true;
+        e.wakeRadius = e.kind == EnemyKind.Runner ? 14f : 12f;
+        e.ownThing = EnemyAI.OwnThing.Patrol;
+        e.roamRadius = UnityEngine.Random.Range(9f, 16f);
+    }
+
+    float nextCull;
+
     void Update()
     {
-        if (!player || paused || Time.time < nextSpawn) return;
+        if (!player) return;
+        // Wanderers the hero has left far behind go back down the cracks, so new ones can come up where he is.
+        if (Time.time >= nextCull)
+        {
+            nextCull = Time.time + 2f;
+            foreach (EnemyAI e in EnemyAI.All.ToArray())
+            {
+                if (!e || !e.roams || !e.dormant || e.IsDead) continue;
+                Vector3 d = e.transform.position - player.position;
+                d.y = 0f;
+                if (d.sqrMagnitude > 62f * 62f && d.sqrMagnitude < 70f * 70f * 4f && !paused) Destroy(e.gameObject);
+            }
+        }
+        if (paused || Time.time < nextSpawn) return;
         nextSpawn = Time.time + TuneInterval;
         int room = TuneMaxAlive - EnemyAI.ActiveCount;
         // Now and then, from the second stage on, they spring a trap: several cracks open around the hero at once.
@@ -157,6 +183,7 @@ public class EnemySpawner : MonoBehaviour
         bool champion = stageIndex >= 1 && kind != EnemyKind.Runner && kind != EnemyKind.Bloater && UnityEngine.Random.value < 0.06f;
         var risen = SpawnAt(pos, null, kind, champion);
         if (risen && spawnPoint != null && !risen.cult) risen.gameObject.AddComponent<ClimbOut>();     // it hauls itself up out of the crack (the Order's people just walk in)
+        MakeRoamer(risen);
         spawnTimes.Enqueue(Time.time);
         // A champion leads a pack: two possessed come out with it and falter when it falls (design doc: packs with a leader).
         if (champion && risen)
@@ -165,6 +192,7 @@ public class EnemySpawner : MonoBehaviour
                 var follower = SpawnAt(pos + new Vector3(UnityEngine.Random.Range(-2f, 2f), 0f, UnityEngine.Random.Range(-2f, 2f)), null, EnemyKind.Possessed, false);
                 if (!follower) continue;
                 follower.leader = risen;
+                MakeRoamer(follower);
                 if (spawnPoint != null && !follower.cult) follower.gameObject.AddComponent<ClimbOut>();
                 spawnTimes.Enqueue(Time.time);
             }
@@ -173,6 +201,7 @@ public class EnemySpawner : MonoBehaviour
             for (int i = 0; i < 2 && EnemyAI.All.Count < TuneMaxAlive + 1; i++)
             {
                 var runner = SpawnAt(pos + new Vector3(UnityEngine.Random.Range(-1.5f, 1.5f), 0f, UnityEngine.Random.Range(-1.5f, 1.5f)), null, EnemyKind.Runner, false);
+                MakeRoamer(runner);
                 if (runner && spawnPoint != null) runner.gameObject.AddComponent<ClimbOut>();
                 spawnTimes.Enqueue(Time.time);
             }
